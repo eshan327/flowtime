@@ -36,16 +36,6 @@ export function TasksPage() {
       ? 'all'
       : activeTab
 
-  const mutationError =
-    addCategory.error ??
-    updateCategory.error ??
-    deleteCategory.error ??
-    reorderCategory.error ??
-    addTask.error ??
-    updateTask.error ??
-    deleteTask.error ??
-    reorderTask.error
-
   const isLoading = categoriesLoading || tasksLoading
   const error = categoriesError ?? tasksError
 
@@ -68,7 +58,7 @@ export function TasksPage() {
   }
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-5 sm:space-y-6">
       <div>
         <CategoryTabs
           activeTab={resolvedActiveTab}
@@ -102,12 +92,6 @@ export function TasksPage() {
         onUpdateTask={updateTask.mutateAsync}
         tasks={activeTasks}
       />
-
-      {mutationError ? (
-        <p className="text-sm text-red-300" role="alert">
-          {getErrorMessage(mutationError, 'Task action failed.')}
-        </p>
-      ) : null}
 
       <AddCategoryForm
         isOpen={isAddCategoryOpen}

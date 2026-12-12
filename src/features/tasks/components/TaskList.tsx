@@ -6,6 +6,7 @@ import { TaskItem } from '@/features/tasks/components/TaskItem'
 import { DEFAULT_TASK_COLOR } from '@/features/tasks/constants'
 import { sortByPositionAndCreatedAt } from '@/lib/ordering'
 import type { Category, TaskWithCategory } from '@/types'
+import type { TaskUpdate } from '@/features/tasks/hooks/useTasks'
 
 interface TaskListProps {
   tasks: TaskWithCategory[]
@@ -16,7 +17,7 @@ interface TaskListProps {
     categoryId: string | null
     dueDate?: string | null
   }) => Promise<unknown> | void
-  onUpdateTask: (payload: { id: string; name?: string; color?: string }) => Promise<void> | void
+  onUpdateTask: (payload: TaskUpdate) => Promise<void> | void
   onCompleteTask: (taskId: string) => Promise<void> | void
   onDeleteTask: (taskId: string) => Promise<void> | void
   onMoveTask: (payload: { id: string; categoryId: string | null }) => Promise<void> | void
@@ -119,94 +120,79 @@ export function TaskList({
   const hasAnyTasks = sections.some((section) => section.tasks.length > 0)
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(() => new Set())
 
-  if (!hasAnyTasks) {
-    const emptySection = sections[0]
-
-    return (
-      <div className="space-y-5">
-        <AddTaskForm
-          label="Add a task…"
-          onAdd={(name, dueDate) =>
-            onAddTask({ name, dueDate, categoryId: emptySection?.categoryId ?? null })
-          }
-          prominent
-        />
+  return (
+    <div className="space-y-6">
+      <AddTaskForm
+        onAdd={(name, dueDate) =>
+          onAddTask({ name, dueDate, categoryId: activeTab === 'all' ? null : activeTab })
+        }
+      />
+      {!hasAnyTasks ? (
         <EmptyState
           className="py-10 sm:py-14"
           icon={<ListTodo className="h-6 w-6" />}
           title="No active tasks"
         />
-      </div>
-    )
-  }
-
-  return (
-    <div className="space-y-7">
-      <AddTaskForm
-        label="Add a task…"
-        onAdd={(name, dueDate) =>
-          onAddTask({ name, dueDate, categoryId: activeTab === 'all' ? null : activeTab })
-        }
-        prominent
-      />
-
-      {sections.map((section) => (
-        <section
-          className="min-w-0 overflow-hidden border-t border-surface-border"
-          key={section.key}
-        >
-          {activeTab === 'all' ? (
-            <button
-              aria-expanded={!collapsedSections.has(section.key)}
-              className="relative flex w-full items-center gap-3 border-b border-surface-border-subtle px-5 py-3 text-left outline-none hover:bg-surface-hover/20 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-primary"
-              onClick={() =>
-                setCollapsedSections((current) => {
-                  const next = new Set(current)
-                  if (next.has(section.key)) next.delete(section.key)
-                  else next.add(section.key)
-                  return next
-                })
-              }
-              type="button"
-            >
-              <span
-                className="absolute inset-y-0 left-0 w-[3px]"
-                style={{ backgroundColor: section.color }}
-              />
-              {collapsedSections.has(section.key) ? (
-                <ChevronRight className="h-4 w-4 text-ink-tertiary" />
-              ) : (
-                <ChevronDown className="h-4 w-4 text-ink-tertiary" />
-              )}
-              <h2
-                className="text-sm font-medium uppercase tracking-[0.08em]"
-                style={{ color: section.color }}
-              >
-                {section.title}
+      ) : (
+        sections.map((section) => (
+          <section className="min-w-0 border-b border-surface-border-subtle" key={section.key}>
+            {activeTab === 'all' ? (
+              <h2 className="section-title">
+                <button
+                  aria-expanded={!collapsedSections.has(section.key)}
+                  className="flex min-h-12 w-full items-center gap-2.5 border-b border-surface-border px-2 py-2.5 text-left outline-none hover:bg-surface-hover/20 sm:px-3 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-primary"
+                  onClick={() =>
+                    setCollapsedSections((current) => {
+                      const next = new Set(current)
+                      if (next.has(section.key)) next.delete(section.key)
+                      else next.add(section.key)
+                      return next
+                    })
+                  }
+                  type="button"
+                >
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: section.color }}
+                  />
+                  <span
+                    className="min-w-0 line-clamp-2 [overflow-wrap:anywhere]"
+                    title={section.title}
+                  >
+                    {section.title}
+                  </span>
+                  <span className="text-sm font-normal tabular-nums text-ink-tertiary">
+                    {section.tasks.length}
+                  </span>
+                  {collapsedSections.has(section.key) ? (
+                    <ChevronRight className="ml-auto h-4 w-4 shrink-0 text-ink-tertiary" />
+                  ) : (
+                    <ChevronDown className="ml-auto h-4 w-4 shrink-0 text-ink-tertiary" />
+                  )}
+                </button>
               </h2>
-              <span className="text-sm tabular-nums text-ink-tertiary">{section.tasks.length}</span>
-            </button>
-          ) : null}
+            ) : null}
 
-          {activeTab !== 'all' || !collapsedSections.has(section.key) ? (
-            <div className="divide-y divide-surface-border-subtle">
-              {section.tasks.map((task) => (
-                <TaskItem
-                  categories={categories}
-                  key={task.id}
-                  onCompleteTask={onCompleteTask}
-                  onDeleteTask={onDeleteTask}
-                  onMoveTask={onMoveTask}
-                  onReorderTask={onReorderTask}
-                  onUpdateTask={onUpdateTask}
-                  task={task}
-                  tasksInGroup={section.tasks}
-                />
-              ))}
-            </div>
-          ) : null}
-        </section>
-      ))}
+            {activeTab !== 'all' || !collapsedSections.has(section.key) ? (
+              <div className="divide-y divide-surface-border-subtle">
+                {section.tasks.map((task) => (
+                  <TaskItem
+                    categories={categories}
+                    key={task.id}
+                    onCompleteTask={onCompleteTask}
+                    onDeleteTask={onDeleteTask}
+                    onMoveTask={onMoveTask}
+                    onReorderTask={onReorderTask}
+                    onUpdateTask={onUpdateTask}
+                    task={task}
+                    tasksInGroup={section.tasks}
+                  />
+                ))}
+              </div>
+            ) : null}
+          </section>
+        ))
+      )}
     </div>
   )
 }

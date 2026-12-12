@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useUser } from '@/context/UserContext'
@@ -11,11 +11,13 @@ export function Trash() {
   const [open, setOpen] = useState(false)
   return (
     <details
-      className="group w-full border-y border-surface-border"
+      className="group w-full rounded-xl border border-surface-border-subtle bg-surface-panel/40"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="flex h-14 cursor-pointer list-none items-center justify-between px-5 text-sm font-medium text-ink-secondary hover:bg-surface-hover/55 [&::-webkit-details-marker]:hidden">
-        Trash <ChevronRight className="h-4 w-4 group-open:rotate-90" />
+      <summary className="flex h-14 cursor-pointer list-none items-center gap-3 rounded-xl px-4 text-sm sm:text-base font-medium text-ink-secondary hover:bg-surface-hover/55 [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="h-4 w-4 group-open:rotate-90" />
+        <Trash2 className="h-[18px] w-[18px]" />
+        Trash
       </summary>
       {open ? <TrashContents /> : null}
     </details>
@@ -59,13 +61,13 @@ function TrashContents() {
     onSuccess: invalidateTrash,
   })
   return (
-    <div className="border-t border-surface-border-subtle px-5 py-4">
+    <div className="border-t border-surface-border-subtle px-4 py-4 text-sm text-ink-secondary [&_span]:break-words [&_span]:min-w-0 [&_button]:shrink-0">
       {query.data &&
       (query.data.categories.length > 0 ||
         query.data.tasks.length > 0 ||
         query.data.sessions.length > 0) ? (
         <Button
-          className="my-3"
+          className="mb-3 text-red-300"
           size="sm"
           disabled={restore.isPending}
           loading={emptyTrash.isPending}

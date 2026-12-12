@@ -60,10 +60,13 @@ export function AddCategoryForm({ isOpen, onClose, onCreate }: AddCategoryFormPr
     <Modal isOpen={isOpen} onClose={handleClose} title="New category">
       <Input
         autoCapitalize="off"
-        autoComplete="new-password"
+        autoComplete="off"
+        maxLength={120}
+        disabled={isSubmitting}
         autoCorrect="off"
         error={error ?? undefined}
         label="Name"
+        className="h-11"
         name="category-title"
         onChange={(event) => setName(event.target.value)}
         onKeyDown={(event) => {
@@ -82,11 +85,12 @@ export function AddCategoryForm({ isOpen, onClose, onCreate }: AddCategoryFormPr
         <ColorPicker onChange={setColor} value={color} />
       </div>
 
-      <div className="mt-5 flex justify-end gap-2">
-        <Button onClick={handleClose} variant="ghost">
+      <div className="mt-6 flex flex-wrap justify-end gap-2">
+        <Button size="lg" onClick={handleClose} variant="ghost">
           Cancel
         </Button>
         <Button
+          size="lg"
           loading={isSubmitting}
           onClick={() => {
             void handleSubmit()

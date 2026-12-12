@@ -14,11 +14,11 @@ interface TaskSelectorProps {
   selectedTaskId: string | null
   onSelectTask: (taskId: string | null) => void
   onQuickAddTask?: (name: string) => Promise<string | null> | string | null
+  canClear: boolean
   disabled?: boolean
   isLoading?: boolean
   shortcutsEnabled?: boolean
   shortcutsBlocked?: boolean
-  label?: string
 }
 
 interface GroupedTasks {
@@ -48,11 +48,11 @@ export function TaskSelector({
   selectedTaskColor,
   onSelectTask,
   onQuickAddTask,
+  canClear,
   disabled = false,
   isLoading = false,
   shortcutsEnabled = true,
   shortcutsBlocked = false,
-  label,
 }: TaskSelectorProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [quickAddValue, setQuickAddValue] = useState('')
@@ -60,8 +60,6 @@ export function TaskSelector({
   const [quickAddError, setQuickAddError] = useState<string | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const listboxId = useId()
-
-  const selectedTask = tasks.find((task) => task.id === selectedTaskId)
 
   const groupedTasks = useMemo<GroupedTasks[]>(() => {
     if (!isOpen) return []
@@ -91,7 +89,7 @@ export function TaskSelector({
   useEffect(() => {
     if (!isOpen) return
 
-    const handleOutsideClick = (event: MouseEvent) => {
+    const handleOutsideClick = (event: Event) => {
       const target = event.target as Node
       if (!containerRef.current?.contains(target)) {
         setIsOpen(false)
@@ -104,10 +102,12 @@ export function TaskSelector({
       }
     }
 
-    document.addEventListener('mousedown', handleOutsideClick)
+    document.addEventListener('pointerdown', handleOutsideClick)
+    document.addEventListener('focusin', handleOutsideClick)
     document.addEventListener('keydown', handleEscape)
     return () => {
-      document.removeEventListener('mousedown', handleOutsideClick)
+      document.removeEventListener('pointerdown', handleOutsideClick)
+      document.removeEventListener('focusin', handleOutsideClick)
       document.removeEventListener('keydown', handleEscape)
     }
   }, [isOpen])
@@ -122,10 +122,11 @@ export function TaskSelector({
       if (event.metaKey || event.ctrlKey || event.altKey) return
       if (isTypingTarget(event.target)) return
       if (event.key.toLowerCase() !== 't') return
-      if (disabled || shortcutsBlocked) return
+      if (disabled || shortcutsBlocked || document.querySelector('dialog[open]')) return
 
       event.preventDefault()
       setIsOpen(true)
+      requestAnimationFrame(() => containerRef.current?.querySelector('input')?.focus())
     }
 
     window.addEventListener('keydown', handleKeyDown)
@@ -167,7 +168,7 @@ export function TaskSelector({
         aria-controls={listboxId}
         aria-expanded={isOpen}
         aria-haspopup="listbox"
-        className={`${label ? 'h-16 px-4 sm:px-5' : 'h-11 px-3'} w-full justify-between rounded-xl border-ink-tertiary/60 bg-surface-panel/25 text-base hover:border-accent-primary/40 hover:bg-surface-panel`}
+        className="h-[52px] w-full justify-between rounded-xl border-surface-border bg-surface-panel/50 px-4 text-base disabled:text-ink-secondary hover:border-accent-primary/50 hover:bg-surface-panel sm:text-lg"
         disabled={disabled}
         onClick={() => setIsOpen((current) => !current)}
         onKeyDown={(event) => {
@@ -185,30 +186,16 @@ export function TaskSelector({
             Loading tasks...
           </span>
         ) : (
-          <span className="min-w-0 text-left">
-            {label ? (
-              <span className="block text-[10px] font-semibold uppercase sm:text-[11px] tracking-[0.22em] text-ink-secondary">
-                {label}
-              </span>
+          <span className="flex min-w-0 items-center gap-3">
+            <span className="sr-only">Active task </span>
+            {selectedTaskId ? (
+              <span
+                aria-hidden="true"
+                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                style={{ backgroundColor: selectedTaskColor ?? DEFAULT_TASK_COLOR }}
+              />
             ) : null}
-            <span
-              className={`block truncate ${label ? 'mt-0.5 text-base font-medium tracking-[-0.01em] text-ink-primary sm:text-xl lg:text-[22px]' : ''}`}
-            >
-              {selectedTaskId ? (
-                <span
-                  aria-hidden="true"
-                  className="mr-3 inline-block h-3 w-3 rounded-full"
-                  style={{
-                    backgroundColor:
-                      selectedTask?.categories?.color ??
-                      selectedTask?.color ??
-                      selectedTaskColor ??
-                      DEFAULT_TASK_COLOR,
-                  }}
-                />
-              ) : null}
-              {selectedTask?.name ?? selectedTaskName ?? 'Select or add a task'}
-            </span>
+            <span className="truncate">{selectedTaskName ?? 'Select or add a task'}</span>
           </span>
         )}
         <ChevronDown className="h-5 w-5 shrink-0" />
@@ -220,6 +207,7 @@ export function TaskSelector({
             <div className="mb-2 flex items-center gap-2 border-b border-surface-border px-2 pb-2">
               <Input
                 aria-label="Quick add task"
+                maxLength={200}
                 error={quickAddError ?? undefined}
                 className="h-10"
                 onChange={(event) => setQuickAddValue(event.target.value)}
@@ -246,25 +234,22 @@ export function TaskSelector({
           ) : null}
 
           <div aria-label="Choose a task" id={listboxId} role="listbox">
-            <Button
-              aria-selected={selectedTaskId === null}
-              className={`flex h-10 w-full items-center justify-start gap-2 rounded-md px-3 py-2 text-left text-sm transition ${
-                selectedTaskId === null
-                  ? 'bg-surface-hover text-ink-primary'
-                  : 'text-ink-secondary hover:bg-surface-hover hover:text-ink-primary'
-              }`}
-              onClick={() => selectAndClose(null)}
-              role="option"
-              size="sm"
-              variant="ghost"
-            >
-              <span className="inline-block h-2.5 w-2.5 rounded-full bg-ink-tertiary" />
-              No task
-            </Button>
+            {canClear && selectedTaskId && (
+              <Button
+                aria-selected={false}
+                className="h-10 w-full justify-start px-3 text-sm"
+                onClick={() => selectAndClose(null)}
+                role="option"
+                size="sm"
+                variant="ghost"
+              >
+                Clear selection
+              </Button>
+            )}
 
             {groupedTasks.map((group) => (
               <div aria-label={group.label} className="mt-1" key={group.key} role="group">
-                <p className="px-3 py-1 text-[11px] uppercase tracking-[0.08em] text-ink-tertiary">
+                <p className="truncate px-3 py-1 text-[11px] uppercase tracking-[0.08em] text-ink-tertiary">
                   {group.label}
                 </p>
 
@@ -286,7 +271,7 @@ export function TaskSelector({
                       variant="ghost"
                     >
                       <span
-                        className="inline-block h-2.5 w-2.5 rounded-full"
+                        className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
                         style={{ backgroundColor: dotColor }}
                       />
                       <span className="truncate">{task.name}</span>

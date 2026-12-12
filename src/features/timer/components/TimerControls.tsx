@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button'
 interface TimerControlsProps {
   phase: TimerPhase
   canStartWork: boolean
+  showShortcut: boolean
   onStartWork: () => void
   onStopWork: () => void
   onSkipBreak: () => void
@@ -13,45 +14,34 @@ interface TimerControlsProps {
 export function TimerControls({
   phase,
   canStartWork,
+  showShortcut,
   onStartWork,
   onStopWork,
   onSkipBreak,
 }: TimerControlsProps) {
-  if (phase === 'working') {
-    return (
-      <Button
-        className="h-14 w-full max-w-[408px] gap-3 rounded-[14px] text-lg font-semibold lg:text-xl"
-        onClick={onStopWork}
-        variant="filled"
-      >
-        <Coffee className="h-5 w-5" />
-        Done, take a break
-      </Button>
-    )
-  }
-
-  if (phase === 'breaking') {
-    return (
-      <Button
-        className="h-14 w-full max-w-[408px] gap-3 rounded-[14px] text-lg font-semibold lg:text-xl"
-        onClick={onSkipBreak}
-        variant="outlined"
-      >
-        <SkipForward className="h-5 w-5" />
-        Skip break
-      </Button>
-    )
-  }
+  const working = phase === 'working'
+  const breaking = phase === 'breaking'
+  const disabled = !working && !breaking && !canStartWork
+  const Icon = working ? Coffee : breaking ? SkipForward : Play
 
   return (
     <Button
-      className="h-14 w-full max-w-[408px] gap-3 rounded-[14px] text-lg font-semibold lg:text-xl"
-      disabled={!canStartWork}
-      onClick={onStartWork}
-      variant={canStartWork ? 'filled' : 'outlined'}
+      aria-keyshortcuts={showShortcut && !disabled ? 'Space' : undefined}
+      className="relative h-14 w-full max-w-[440px] gap-3 rounded-[14px] text-lg font-semibold"
+      disabled={disabled}
+      onClick={working ? onStopWork : breaking ? onSkipBreak : onStartWork}
+      variant={breaking || disabled ? 'outlined' : 'filled'}
     >
-      <Play className="h-5 w-5" fill="currentColor" />
-      Start working
+      <Icon className="h-5 w-5" fill={Icon === Play ? 'currentColor' : 'none'} />
+      {working ? 'Done, take a break' : breaking ? 'Skip break' : 'Start working'}
+      {showShortcut && !disabled ? (
+        <kbd
+          aria-hidden="true"
+          className="absolute right-4 hidden rounded-md border border-current px-2 py-0.5 font-sans text-xs font-medium opacity-60 md:block"
+        >
+          Space
+        </kbd>
+      ) : null}
     </Button>
   )
 }

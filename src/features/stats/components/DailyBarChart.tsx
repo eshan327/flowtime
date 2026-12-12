@@ -10,14 +10,16 @@ interface DailyBarChartProps {
 }
 
 function formatLabel(date: string, range: TimeRange) {
-  if (date.includes('T')) {
-    const hour = Number(date.split('T')[1])
+  if (range === 'day') {
+    const hour = Number(date.slice(11, 13))
     return `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'}`
   }
   const day = new Date(`${date.slice(0, 10)}T00:00:00Z`)
+  if (range === 'year') return month.format(day)
   return (range === 'week' ? weekday : monthDay).format(day)
 }
 
+const month = new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' })
 const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' })
 const monthDay = new Intl.DateTimeFormat('en-US', {
   month: 'short',
@@ -48,7 +50,12 @@ export const DailyBarChart = memo(function DailyBarChart({ range, data }: DailyB
     }
     // Keep each category at the same depth even when the leading category changes.
     const order = new Map(Array.from(totals.keys(), (key, i) => [key, i]))
-    const labelCount = Math.min(range === 'week' ? 7 : 5, data.length)
+    const ticks = data.flatMap((day, index) => {
+      if (range === 'month' && index % 4 !== 0) return []
+      if (range === 'day' && index % 3 !== 0) return []
+      const label = range === 'month' ? String(index + 1) : formatLabel(day.date, range)
+      return [{ index, label }]
+    })
     const plot = (
       <div
         aria-hidden="true"
@@ -65,35 +72,44 @@ export const DailyBarChart = memo(function DailyBarChart({ range, data }: DailyB
             </span>
           </div>
         ))}
-        <div className="absolute inset-0 flex">
-          {data.map((day) => (
-            <div key={day.date} className="flex min-w-0 flex-1 flex-col-reverse items-center">
-              {day.byCategory.map((bucket) => (
-                <div
-                  key={bucket.categoryId}
-                  className={data.length > 40 ? 'w-full' : 'w-[68%] max-w-20'}
-                  style={{
-                    order: order.get(bucket.categoryId ?? 'uncategorized'),
-                    height: `${(bucket.seconds / max) * 100}%`,
-                    backgroundColor: bucket.color,
-                  }}
-                />
-              ))}
-            </div>
-          ))}
+        <div
+          className="absolute inset-0 grid grid-rows-1"
+          style={{ gridTemplateColumns: `repeat(${data.length}, minmax(0, 1fr))` }}
+        >
+          {data.map((day, index) =>
+            day.totalSeconds > 0 ? (
+              <div
+                key={day.date}
+                className="flex flex-col-reverse justify-self-center overflow-hidden w-[68%] max-w-20 rounded-t-[3px]"
+                style={{
+                  gridColumn: index + 1,
+                  alignSelf: 'end',
+                  height: `${(day.totalSeconds / max) * 100}%`,
+                }}
+              >
+                {day.byCategory.map((bucket) => (
+                  <div
+                    key={bucket.categoryId}
+                    style={{
+                      order: order.get(bucket.categoryId ?? 'uncategorized'),
+                      flex: bucket.seconds,
+                      backgroundColor: bucket.color,
+                    }}
+                  />
+                ))}
+              </div>
+            ) : null
+          )}
         </div>
-        {Array.from({ length: labelCount }, (_, i) => {
-          const index = Math.round((i * (data.length - 1)) / Math.max(1, labelCount - 1))
-          return (
-            <span
-              className="absolute top-full mt-2 -translate-x-1/2 whitespace-nowrap"
-              key={index}
-              style={{ left: `${((index + 0.5) / data.length) * 100}%` }}
-            >
-              {formatLabel(data[index].date, range)}
-            </span>
-          )
-        })}
+        {ticks.map(({ index, label }, i) => (
+          <span
+            className={`absolute top-full mt-2 -translate-x-1/2 whitespace-nowrap ${range !== 'week' && i % 2 ? 'hidden sm:block' : ''}`}
+            key={index}
+            style={{ left: `${((index + 0.5) / data.length) * 100}%` }}
+          >
+            {label}
+          </span>
+        ))}
       </div>
     )
 
@@ -116,14 +132,17 @@ export const DailyBarChart = memo(function DailyBarChart({ range, data }: DailyB
 
   const index = Math.min(selected ?? 0, data.length - 1)
   const day = data[index]
-  const label = formatLabel(day.date, range)
+  const label =
+    range === 'week'
+      ? `${weekday.format(new Date(day.date))}, ${monthDay.format(new Date(day.date))}`
+      : formatLabel(day.date, range)
   const position = `${((index + 0.5) / data.length) * 100}%`
 
   return (
-    <div className="flex flex-col gap-6 border-y border-surface-border py-5 lg:flex-row">
+    <div className="flex flex-col gap-5 lg:flex-row">
       <div
         role="slider"
-        aria-label={`Focus time by ${range === 'day' ? 'hour' : 'day'}`}
+        aria-label={`Focus time by ${range === 'day' ? 'hour' : range === 'year' ? 'month' : 'day'}`}
         aria-valuemin={1}
         aria-valuemax={data.length}
         aria-valuenow={index + 1}
@@ -133,7 +152,7 @@ export const DailyBarChart = memo(function DailyBarChart({ range, data }: DailyB
             (bucket) => `${bucket.categoryName} ${formatDuration(bucket.seconds)}`
           ),
         ].join(', ')}
-        className="relative mb-7 ml-14 mr-6 mt-2 h-52 min-w-0 cursor-crosshair touch-pan-y select-none lg:flex-1"
+        className="relative mb-7 ml-12 mr-4 mt-2 h-44 sm:h-52 min-w-0 cursor-crosshair touch-pan-y select-none lg:flex-1"
         tabIndex={0}
         onFocus={() => setSelected((value) => value ?? 0)}
         onBlur={() => setSelected(null)}
@@ -141,6 +160,7 @@ export const DailyBarChart = memo(function DailyBarChart({ range, data }: DailyB
           if (event.pointerType === 'mouse') setSelected(null)
         }}
         onPointerMove={selectColumn}
+        onPointerCancel={() => setSelected(null)}
         onPointerDown={(event) => {
           event.currentTarget.focus({ preventScroll: true })
           selectColumn(event)
@@ -179,19 +199,23 @@ export const DailyBarChart = memo(function DailyBarChart({ range, data }: DailyB
             />
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute top-1 z-10 w-48 max-w-full -translate-x-1/2 rounded-lg border border-surface-border bg-surface-panel p-3 text-xs shadow-xl"
+              className="pointer-events-none absolute top-1 z-10 w-48 max-w-full -translate-x-1/2 rounded-xl border border-surface-border bg-surface-panel p-3 text-xs tabular-nums shadow-xl"
               style={{ left: `clamp(min(50%, 6rem), ${position}, max(50%, 100% - 6rem))` }}
             >
-              <p className="mb-2 flex justify-between font-medium">
+              <p className="flex justify-between gap-2 font-medium">
                 <span>{label}</span>
                 {formatDuration(day.totalSeconds)}
               </p>
               {day.byCategory.map((bucket) => (
                 <p
                   key={bucket.categoryId}
-                  className="flex justify-between gap-2 text-ink-secondary"
+                  className="mt-1 flex items-center justify-between gap-2 text-ink-secondary"
                 >
-                  <span className="truncate">{bucket.categoryName}</span>
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: bucket.color }}
+                  />
+                  <span className="mr-auto truncate">{bucket.categoryName}</span>
                   <span className="shrink-0">{formatDuration(bucket.seconds)}</span>
                 </p>
               ))}
@@ -201,7 +225,7 @@ export const DailyBarChart = memo(function DailyBarChart({ range, data }: DailyB
       </div>
       <ul
         aria-label="Category colors"
-        className="flex shrink-0 flex-wrap content-start gap-x-4 gap-y-3 border-t border-surface-border-subtle pt-3 lg:w-56 lg:flex-col lg:border-l lg:border-t-0 lg:pl-5 lg:pt-2"
+        className="flex shrink-0 flex-wrap content-start gap-x-4 gap-y-3 lg:w-56 lg:flex-col lg:flex-nowrap lg:border-l lg:border-surface-border-subtle lg:pl-5 lg:pt-2"
       >
         {categories.map(([key, category]) => (
           <li
@@ -213,7 +237,9 @@ export const DailyBarChart = memo(function DailyBarChart({ range, data }: DailyB
               className="h-2 w-2 rounded-full"
               style={{ backgroundColor: category.color }}
             />
-            <span className="truncate">{category.name}</span>
+            <span className="truncate" title={category.name}>
+              {category.name}
+            </span>
             <span className="tabular-nums text-ink-tertiary">
               {formatDuration(category.seconds)} ·{' '}
               {Math.round((category.seconds / totalSeconds) * 100)}%

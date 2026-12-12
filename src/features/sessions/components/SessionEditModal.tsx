@@ -106,15 +106,21 @@ function SessionEditModalContent({
   }, [session, tasks, initialTaskId])
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Edit session">
+    <Modal isOpen={isOpen} onClose={onClose} title="Edit session" className="max-w-2xl">
       <div className="space-y-4">
         <p className="text-xs text-ink-secondary">
-          Times shown in {timezone}. Unchanged timestamps retain their exact original instant.
+          Times are shown in {timezone.replaceAll('_', ' ')}.
         </p>
         <div>
-          <p className="mb-2 text-xs uppercase tracking-[0.1em] text-ink-tertiary">Task</p>
+          <label
+            htmlFor="edit-session-task"
+            className="mb-2 block text-sm font-medium text-ink-secondary"
+          >
+            Task
+          </label>
           <select
-            className="h-10 w-full rounded-lg border border-surface-border-subtle bg-surface-sidebar px-3 text-sm text-ink-primary outline-none transition-colors focus:border-accent-primary focus:ring-2 focus:ring-accent-primary/15"
+            id="edit-session-task"
+            className="form-control"
             onChange={(event) => {
               setTaskId(event.target.value)
               setTaskChanged(true)
@@ -135,8 +141,8 @@ function SessionEditModalContent({
 
         <div className="grid gap-3 sm:grid-cols-2">
           <Input
-            inputMode="numeric"
-            label="Work Minutes"
+            inputMode="decimal"
+            label="Work minutes"
             min={0}
             step="any"
             onChange={(event) => setWorkMinutes(event.target.value)}
@@ -145,8 +151,8 @@ function SessionEditModalContent({
           />
 
           <Input
-            inputMode="numeric"
-            label="Break Minutes"
+            inputMode="decimal"
+            label="Break minutes"
             min={0}
             step="any"
             onChange={(event) => setBreakMinutes(event.target.value)}
@@ -174,9 +180,16 @@ function SessionEditModalContent({
         </div>
 
         <div>
-          <p className="mb-2 text-xs uppercase tracking-[0.1em] text-ink-tertiary">Notes</p>
+          <label
+            htmlFor="edit-session-notes"
+            className="mb-2 block text-sm font-medium text-ink-secondary"
+          >
+            Notes
+          </label>
           <textarea
-            className="min-h-[96px] w-full rounded-lg border border-surface-border-subtle bg-surface-sidebar px-3 py-2 text-sm text-ink-primary outline-none transition-colors focus:border-accent-primary focus:ring-2 focus:ring-accent-primary/15"
+            id="edit-session-notes"
+            className="form-control min-h-24"
+            maxLength={4000}
             onChange={(event) => setNotes(event.target.value)}
             placeholder="Optional session notes"
             value={notes}

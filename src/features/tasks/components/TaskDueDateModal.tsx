@@ -2,18 +2,22 @@ import { useEffect, useRef, useState } from 'react'
 import { Modal } from '@/components/ui/Modal'
 import { Input } from '@/components/ui/Input'
 import { Button } from '@/components/ui/Button'
-import { useTasks } from '@/features/tasks/hooks/useTasks'
+import type { TaskUpdate } from '@/features/tasks/hooks/useTasks'
+import { getErrorMessage } from '@/lib/errorMessages'
 import type { TaskWithCategory } from '@/types'
 export function TaskDueDateModal({
   task,
   onClose,
+  onUpdate,
 }: {
   task: TaskWithCategory
   onClose: () => void
+  onUpdate: (payload: TaskUpdate) => Promise<void> | void
 }) {
   const [initialDueDate] = useState(task.due_date ?? '')
   const [due, setDue] = useState(initialDueDate)
-  const { updateTask } = useTasks()
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const dueInputRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
     dueInputRef.current?.focus()
@@ -22,23 +26,32 @@ export function TaskDueDateModal({
     <Modal isOpen onClose={onClose} title="Due date">
       <form
         className="space-y-4"
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault()
           if (due === initialDueDate) {
             onClose()
             return
           }
-          void updateTask
-            .mutateAsync({ id: task.id, due_date: due || null })
-            .then(onClose)
-            .catch(() => {})
+          if (pending) return
+          setPending(true)
+          setError(null)
+          try {
+            await onUpdate({ id: task.id, due_date: due || null })
+            onClose()
+          } catch (failure) {
+            setError(getErrorMessage(failure, 'Unable to save the due date.'))
+            setPending(false)
+          }
         }}
       >
-        <p className="break-words text-sm text-ink-secondary">{task.name}</p>
+        <p className="[overflow-wrap:anywhere] text-base font-medium text-ink-primary">
+          {task.name}
+        </p>
         <div className="flex items-end gap-2">
           <Input
+            className="h-11 min-w-0"
             ref={dueInputRef}
-            disabled={updateTask.isPending}
+            disabled={pending}
             label="Due date (optional)"
             max="9999-12-31"
             type="date"
@@ -47,8 +60,8 @@ export function TaskDueDateModal({
           />
           {due ? (
             <Button
-              className="shrink-0 text-ink-tertiary"
-              disabled={updateTask.isPending}
+              className="h-11 shrink-0 px-2 text-ink-secondary"
+              disabled={pending}
               onClick={() => setDue('')}
               variant="ghost"
             >
@@ -56,16 +69,16 @@ export function TaskDueDateModal({
             </Button>
           ) : null}
         </div>
-        {updateTask.error ? (
+        {error ? (
           <p role="alert" className="text-red-300">
-            {updateTask.error.message}
+            {error}
           </p>
         ) : null}
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button size="lg" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" loading={updateTask.isPending}>
+          <Button size="lg" variant="filled" type="submit" loading={pending}>
             Save date
           </Button>
         </div>

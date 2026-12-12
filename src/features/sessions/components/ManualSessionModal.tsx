@@ -29,6 +29,7 @@ export function ManualSessionModal({
     mutationFn: async () => {
       const started = fromZonedInput(start.length === 16 ? start + ':00' : start, timezone),
         ended = fromZonedInput(end.length === 16 ? end + ':00' : end, timezone)
+      if (ended <= started) throw new Error('End time must be after start time.')
       await commandFlowtime(
         'sessions',
         {
@@ -54,7 +55,7 @@ export function ManualSessionModal({
     },
   })
   return (
-    <Modal isOpen onClose={onClose} title="Add a manual session">
+    <Modal isOpen onClose={onClose} title="Add a manual session" className="max-w-xl">
       <form
         className="space-y-4"
         onSubmit={(e) => {
@@ -63,13 +64,12 @@ export function ManualSessionModal({
         }}
       >
         <p className="text-sm text-ink-secondary">
-          Record work you actually performed. Times use {timezone}; this entry will be marked
-          manual.
+          Times are shown in {timezone.replaceAll('_', ' ')}.
         </p>
-        <label className="block text-sm">
+        <label className="block text-sm font-medium text-ink-secondary">
           Task
           <select
-            className="ml-3 rounded border border-surface-border bg-surface-panel p-2"
+            className="form-control mt-2"
             value={task}
             onChange={(e) => setTask(e.target.value)}
           >
@@ -81,20 +81,22 @@ export function ManualSessionModal({
             ))}
           </select>
         </label>
-        <Input
-          label="Started"
-          type="datetime-local"
-          required
-          value={start}
-          onChange={(e) => setStart(e.target.value)}
-        />
-        <Input
-          label="Ended"
-          type="datetime-local"
-          required
-          value={end}
-          onChange={(e) => setEnd(e.target.value)}
-        />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Input
+            label="Started"
+            type="datetime-local"
+            required
+            value={start}
+            onChange={(e) => setStart(e.target.value)}
+          />
+          <Input
+            label="Ended"
+            type="datetime-local"
+            required
+            value={end}
+            onChange={(e) => setEnd(e.target.value)}
+          />
+        </div>
         <Input
           label="Work minutes"
           type="number"
@@ -104,10 +106,11 @@ export function ManualSessionModal({
           value={work}
           onChange={(e) => setWork(e.target.value)}
         />
-        <label className="block text-sm">
+        <label className="block text-sm font-medium text-ink-secondary">
           Notes
           <textarea
-            className="mt-2 w-full rounded border border-surface-border bg-surface-panel p-2"
+            className="form-control mt-2 min-h-24"
+            placeholder="Optional session notes"
             maxLength={4000}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
@@ -118,9 +121,14 @@ export function ManualSessionModal({
             {save.error.message}
           </p>
         ) : null}
-        <Button type="submit" loading={save.isPending}>
-          Record this work
-        </Button>
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose} variant="ghost">
+            Cancel
+          </Button>
+          <Button type="submit" variant="filled" loading={save.isPending}>
+            Add session
+          </Button>
+        </div>
       </form>
     </Modal>
   )

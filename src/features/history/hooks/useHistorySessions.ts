@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { fetchSessionRows } from '@/features/sessions/api/sessionQueries'
 import { useUser } from '@/context/UserContext'
 import { queryKeys } from '@/lib/queryKeys'
@@ -19,7 +19,6 @@ export function useHistorySessions({ from, to, enabled = true }: UseHistorySessi
   const query = useQuery({
     queryKey: queryKeys.sessionsHistoryRange(userId, fromIso, toIso),
     enabled: enabled && !!userId,
-    placeholderData: keepPreviousData,
     queryFn: async () => {
       if (!userId) {
         throw new Error('User not authenticated')
@@ -35,7 +34,7 @@ export function useHistorySessions({ from, to, enabled = true }: UseHistorySessi
   })
 
   return {
-    sessions: query.data ?? [],
+    sessions: enabled ? (query.data ?? []) : [],
     isLoading: query.isLoading,
     error: query.error,
   }

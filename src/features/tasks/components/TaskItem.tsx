@@ -1,11 +1,23 @@
 import { TaskDueDateModal } from './TaskDueDateModal'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { CalendarDays, Check, GripVertical, MoreHorizontal, Trash2 } from 'lucide-react'
+import {
+  ArrowDown,
+  ArrowUp,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  FolderInput,
+  GripVertical,
+  MoreHorizontal,
+  Palette,
+  Pencil,
+  Trash2,
+} from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { DEFAULT_TASK_COLOR } from '@/features/tasks/constants'
-import { ColorPicker } from '@/features/tasks/components/ColorPicker'
+import { SavedColorPicker } from '@/features/tasks/components/ColorPicker'
 import {
   getVerticalDropPlacement,
   resolveDraggedId,
@@ -21,6 +33,10 @@ import { getErrorMessage } from '@/lib/errorMessages'
 import { getMenuPosition } from '@/features/tasks/lib/menuPosition'
 import { formatTaskDueDate } from '@/features/tasks/lib/dueDate'
 import type { Category, TaskWithCategory } from '@/types'
+import type { TaskUpdate } from '@/features/tasks/hooks/useTasks'
+
+const menuAction =
+  'h-11 w-full justify-start gap-3 rounded-lg px-3 text-left text-sm text-ink-secondary hover:bg-surface-hover hover:text-ink-primary disabled:bg-transparent disabled:opacity-50'
 
 interface TaskItemProps {
   task: TaskWithCategory
@@ -28,7 +44,7 @@ interface TaskItemProps {
   categories: Category[]
   onCompleteTask: (taskId: string) => Promise<void> | void
   onDeleteTask: (taskId: string) => Promise<void> | void
-  onUpdateTask: (payload: { id: string; name?: string; color?: string }) => Promise<void> | void
+  onUpdateTask: (payload: TaskUpdate) => Promise<void> | void
   onMoveTask: (payload: { id: string; categoryId: string | null }) => Promise<void> | void
   onReorderTask: (payload: { id: string; newPosition: number }) => Promise<void> | void
 }
@@ -58,7 +74,7 @@ export function TaskItem({
   const [menuPosition, setMenuPosition] = useState<{ top: number; left: number } | null>(null)
 
   const [dropPlacement, setDropPlacement] = useState<DropPlacement | null>(null)
-  const [reorderError, setReorderError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
 
   const inputRef = useRef<HTMLInputElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -68,10 +84,11 @@ export function TaskItem({
   useEffect(() => {
     if (!isMenuOpen) return
 
-    const handleOutsideClick = (event: MouseEvent) => {
-      const target = event.target as Node
+    const handleOutsideClick = (event: Event) => {
+      const target = event.target instanceof Node ? event.target : null
       if (!menuRef.current?.contains(target) && !menuAnchorRef.current?.contains(target)) {
         setIsMenuOpen(false)
+        setMenuPosition(null)
         setShowMoveMenu(false)
         setShowColorPicker(false)
       }
@@ -79,16 +96,24 @@ export function TaskItem({
 
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        menuAnchorRef.current?.querySelector('button')?.focus()
         setIsMenuOpen(false)
+        setMenuPosition(null)
         setShowMoveMenu(false)
         setShowColorPicker(false)
       }
     }
 
-    document.addEventListener('mousedown', handleOutsideClick)
+    document.addEventListener('pointerdown', handleOutsideClick)
+    document.addEventListener('focusin', handleOutsideClick)
+    window.addEventListener('resize', handleOutsideClick)
+    window.addEventListener('scroll', handleOutsideClick)
     document.addEventListener('keydown', handleEscape)
     return () => {
-      document.removeEventListener('mousedown', handleOutsideClick)
+      document.removeEventListener('pointerdown', handleOutsideClick)
+      document.removeEventListener('focusin', handleOutsideClick)
+      window.removeEventListener('resize', handleOutsideClick)
+      window.removeEventListener('scroll', handleOutsideClick)
       document.removeEventListener('keydown', handleEscape)
     }
   }, [isMenuOpen])
@@ -109,7 +134,12 @@ export function TaskItem({
         }
       )
     )
-  }, [isMenuOpen, showMoveMenu])
+  }, [isMenuOpen, showMoveMenu, showColorPicker])
+
+  const hasMenuPosition = !!menuPosition
+  useEffect(() => {
+    if (hasMenuPosition) menuRef.current?.querySelector('button')?.focus({ preventScroll: true })
+  }, [hasMenuPosition])
 
   useEffect(() => {
     if (isEditing) {
@@ -125,8 +155,26 @@ export function TaskItem({
     setShowColorPicker(false)
   }
 
+  const toggleMenu = () => {
+    setMenuPosition(null)
+    setIsMenuOpen((current) => !current)
+    setShowMoveMenu(false)
+    setShowColorPicker(false)
+  }
+
+  const applyEdit = async (action: () => Promise<void> | void) => {
+    setActionError(null)
+    try {
+      await action()
+      return true
+    } catch (error) {
+      setActionError(getErrorMessage(error, 'Unable to update this task.'))
+      return false
+    }
+  }
+
   const setTaskReorderError = (error: unknown) => {
-    setReorderError(getErrorMessage(error, 'Unable to reorder task right now.'))
+    setActionError(getErrorMessage(error, 'Unable to reorder task right now.'))
   }
 
   const handleSaveName = async () => {
@@ -137,8 +185,7 @@ export function TaskItem({
       return
     }
 
-    await onUpdateTask({ id: task.id, name: trimmed })
-    setIsEditing(false)
+    if (await applyEdit(() => onUpdateTask({ id: task.id, name: trimmed }))) setIsEditing(false)
   }
 
   const handleDrop = async (draggedTaskId: string, placement: DropPlacement) => {
@@ -160,7 +207,7 @@ export function TaskItem({
 
     try {
       await onReorderTask({ id: draggedTaskId, newPosition })
-      setReorderError(null)
+      setActionError(null)
       setDropPlacement(null)
     } catch (error) {
       setTaskReorderError(error)
@@ -176,7 +223,7 @@ export function TaskItem({
 
     try {
       await onReorderTask({ id: task.id, newPosition })
-      setReorderError(null)
+      setActionError(null)
     } catch (error) {
       setTaskReorderError(error)
     }
@@ -184,16 +231,22 @@ export function TaskItem({
 
   return (
     <div className="relative">
-      {showDueDate ? <TaskDueDateModal task={task} onClose={() => setShowDueDate(false)} /> : null}
+      {showDueDate ? (
+        <TaskDueDateModal
+          task={task}
+          onClose={() => setShowDueDate(false)}
+          onUpdate={onUpdateTask}
+        />
+      ) : null}
       {dropPlacement === 'before' ? (
-        <span className="absolute -top-1 left-0 right-0 h-0.5 bg-ink-primary" />
+        <span className="absolute top-0 left-0 right-0 h-0.5 bg-accent-primary" />
       ) : null}
 
       <div
         className={`bg-transparent motion-safe:transition-opacity duration-200 hover:bg-surface-hover/25 ${
-          isCompleting || isDeleting ? 'pointer-events-none opacity-0' : 'opacity-100'
+          isCompleting || isDeleting ? 'pointer-events-none opacity-55' : 'opacity-100'
         }`}
-        draggable
+        draggable={!isEditing}
         onDragEnd={() => {
           dragIntentTaskIdRef.current = null
           setDropPlacement(null)
@@ -241,10 +294,11 @@ export function TaskItem({
           void handleDrop(draggedId, dropPlacement ?? fallbackPlacement)
         }}
       >
-        <div className="flex items-center gap-2 px-3 py-3.5 sm:px-4">
+        <div className="flex items-center gap-0.5 py-2 sm:gap-1 sm:px-1 sm:py-2.5">
           <Button
             aria-label={`Reorder ${task.name}`}
-            className="cursor-grab p-0 text-ink-tertiary transition hover:text-ink-secondary"
+            className="h-11 w-7 shrink-0 cursor-grab p-0 text-ink-tertiary/70 hover:text-ink-secondary"
+            onClick={toggleMenu}
             onPointerCancel={() => {
               dragIntentTaskIdRef.current = null
             }}
@@ -262,27 +316,31 @@ export function TaskItem({
 
           <Button
             aria-label={`Complete ${task.name}`}
-            className="group h-5 w-5 shrink-0 rounded-full border-ink-tertiary/70 p-0 text-ink-secondary transition hover:border-accent-primary hover:text-accent-primary"
-            onClick={() => {
+            className="group h-11 w-11 shrink-0 rounded-full hover:bg-transparent"
+            disabled={isCompleting || isDeleting}
+            onClick={async () => {
               setIsCompleting(true)
-              window.setTimeout(() => {
-                void Promise.resolve(onCompleteTask(task.id)).catch(() => {
-                  setIsCompleting(false)
-                })
-              }, 300)
+              if (!(await applyEdit(() => onCompleteTask(task.id)))) setIsCompleting(false)
             }}
             size="icon"
-            style={{ borderColor: accentColor }}
-            variant="outlined"
+            variant="ghost"
           >
-            <Check className="h-3 w-3 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" />
+            <span
+              className="grid h-[21px] w-[21px] place-items-center rounded-full border-[1.5px] group-hover:bg-surface-hover"
+              style={{ borderColor: accentColor }}
+            >
+              <Check
+                className={`h-3.5 w-3.5 text-ink-primary ${isCompleting ? '' : 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'}`}
+              />
+            </span>
           </Button>
 
-          <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col items-start lg:flex-row lg:items-center lg:gap-3">
             {isEditing ? (
               <Input
                 aria-label={`Rename ${task.name}`}
-                className="w-full px-2 py-1 text-sm"
+                className="h-11 w-full px-2 text-base"
+                maxLength={200}
                 onBlur={() => {
                   void handleSaveName()
                 }}
@@ -290,7 +348,7 @@ export function TaskItem({
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') {
                     event.preventDefault()
-                    void handleSaveName()
+                    event.currentTarget.blur()
                   }
 
                   if (event.key === 'Escape') {
@@ -304,8 +362,9 @@ export function TaskItem({
               />
             ) : (
               <Button
-                className="h-auto w-full justify-start break-words p-0 text-left text-base text-ink-primary"
-                onDoubleClick={() => {
+                className={`h-auto min-h-8 min-w-0 w-full justify-start p-0 text-left text-base font-normal leading-snug hover:bg-transparent [overflow-wrap:anywhere] ${isCompleting ? 'text-ink-secondary line-through' : 'text-ink-primary'}`}
+                title="Edit name"
+                onClick={() => {
                   setIsEditing(true)
                   setDraftName(task.name)
                 }}
@@ -318,7 +377,7 @@ export function TaskItem({
             {dueDate ? (
               <Button
                 aria-label={`${dueDate.label} for ${task.name}. Change due date`}
-                className={`mt-1 h-auto max-w-full justify-start gap-1.5 px-0 py-0.5 text-left text-xs font-normal ${dueDate.isOverdue ? 'text-red-300' : dueDate.isToday ? 'text-amber-200' : 'text-ink-tertiary'}`}
+                className={`h-auto min-h-8 max-w-full shrink-0 justify-start gap-1.5 px-0 py-1 text-left text-[13px] font-normal lg:min-h-10 lg:px-2 ${dueDate.isOverdue ? 'text-red-300' : dueDate.isToday ? 'text-amber-200' : 'text-ink-tertiary'}`}
                 onClick={() => {
                   setShowDueDate(true)
                 }}
@@ -337,30 +396,25 @@ export function TaskItem({
               aria-expanded={isMenuOpen}
               aria-haspopup="menu"
               aria-label={`Task options for ${task.name}`}
-              className="p-0 text-ink-tertiary transition hover:text-ink-secondary"
-              onClick={() => {
-                setMenuPosition(null)
-                setIsMenuOpen((current) => !current)
-                setShowMoveMenu(false)
-                setShowColorPicker(false)
-              }}
+              className="h-11 w-11 p-0 text-ink-tertiary hover:text-ink-primary"
+              onClick={toggleMenu}
               size="icon"
               variant="ghost"
             >
-              <MoreHorizontal className="h-4 w-4" />
+              <MoreHorizontal className="h-5 w-5" />
             </Button>
 
             {isMenuOpen
               ? createPortal(
                   <div
                     aria-label={`${task.name} options`}
-                    className="fixed z-50 max-h-[calc(100vh-1rem)] w-52 overflow-y-auto rounded-[4px] border border-surface-border bg-surface-panel p-1 shadow-xl"
+                    className="fixed z-50 max-h-[calc(100dvh-1rem)] w-60 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-xl border border-surface-border bg-surface-panel p-1.5 shadow-xl"
                     ref={menuRef}
                     role="menu"
                     style={menuPosition ? menuPosition : { visibility: 'hidden' }}
                   >
                     <Button
-                      className="w-full justify-start px-3 py-2 text-left text-sm text-ink-secondary transition hover:bg-surface-hover hover:text-ink-primary"
+                      className={menuAction}
                       onClick={() => {
                         setIsEditing(true)
                         setDraftName(task.name)
@@ -369,11 +423,11 @@ export function TaskItem({
                       size="sm"
                       variant="ghost"
                     >
-                      Edit name
+                      <Pencil className="h-4 w-4" /> Edit name
                     </Button>
 
                     <Button
-                      className="w-full justify-start px-3 py-2 text-left text-sm text-ink-secondary transition hover:bg-surface-hover hover:text-ink-primary"
+                      className={menuAction}
                       onClick={() => {
                         closeMenu()
                         setShowDueDate(true)
@@ -381,11 +435,12 @@ export function TaskItem({
                       size="sm"
                       variant="ghost"
                     >
+                      <CalendarDays className="h-4 w-4" />{' '}
                       {task.due_date ? 'Change due date' : 'Set due date'}
                     </Button>
 
                     <Button
-                      className="w-full justify-start px-3 py-2 text-left text-sm text-ink-secondary transition hover:bg-surface-hover hover:text-ink-primary"
+                      className={menuAction}
                       disabled={getStepMovePosition(tasksInGroup, task.id, -1) === null}
                       onClick={() => {
                         void moveTaskByStep(-1)
@@ -394,11 +449,11 @@ export function TaskItem({
                       size="sm"
                       variant="ghost"
                     >
-                      Move up
+                      <ArrowUp className="h-4 w-4" /> Move up
                     </Button>
 
                     <Button
-                      className="w-full justify-start px-3 py-2 text-left text-sm text-ink-secondary transition hover:bg-surface-hover hover:text-ink-primary"
+                      className={menuAction}
                       disabled={getStepMovePosition(tasksInGroup, task.id, 1) === null}
                       onClick={() => {
                         void moveTaskByStep(1)
@@ -407,11 +462,12 @@ export function TaskItem({
                       size="sm"
                       variant="ghost"
                     >
-                      Move down
+                      <ArrowDown className="h-4 w-4" /> Move down
                     </Button>
 
                     <Button
-                      className="w-full justify-start px-3 py-2 text-left text-sm text-ink-secondary transition hover:bg-surface-hover hover:text-ink-primary"
+                      className={menuAction}
+                      aria-expanded={showMoveMenu}
                       onClick={() => {
                         setShowMoveMenu((current) => !current)
                         setShowColorPicker(false)
@@ -419,15 +475,16 @@ export function TaskItem({
                       size="sm"
                       variant="ghost"
                     >
-                      Move to category
+                      <FolderInput className="h-4 w-4" /> Move to category{' '}
+                      <ChevronDown className="ml-auto h-4 w-4" />
                     </Button>
 
                     {showMoveMenu ? (
                       <div className="mt-1 space-y-1 border-t border-surface-border pt-1">
                         <Button
-                          className="w-full justify-start px-3 py-2 text-left text-sm text-ink-secondary transition hover:bg-surface-hover hover:text-ink-primary"
+                          className={menuAction}
                           onClick={() => {
-                            void onMoveTask({ id: task.id, categoryId: null })
+                            void applyEdit(() => onMoveTask({ id: task.id, categoryId: null }))
                             closeMenu()
                           }}
                           size="sm"
@@ -438,20 +495,22 @@ export function TaskItem({
 
                         {categories.map((category) => (
                           <Button
-                            className="flex w-full items-center justify-start gap-2 px-3 py-2 text-left text-sm text-ink-secondary transition hover:bg-surface-hover hover:text-ink-primary"
+                            className={menuAction}
                             key={category.id}
                             onClick={() => {
-                              void onMoveTask({ id: task.id, categoryId: category.id })
+                              void applyEdit(() =>
+                                onMoveTask({ id: task.id, categoryId: category.id })
+                              )
                               closeMenu()
                             }}
                             size="sm"
                             variant="ghost"
                           >
                             <span
-                              className="inline-block h-2.5 w-2.5 rounded-full"
+                              className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
                               style={{ backgroundColor: category.color }}
                             />
-                            {category.name}
+                            <span className="truncate">{category.name}</span>
                           </Button>
                         ))}
                       </div>
@@ -459,7 +518,8 @@ export function TaskItem({
 
                     {task.category_id === null ? (
                       <Button
-                        className="w-full justify-start px-3 py-2 text-left text-sm text-ink-secondary transition hover:bg-surface-hover hover:text-ink-primary"
+                        className={menuAction}
+                        aria-expanded={showColorPicker}
                         onClick={() => {
                           setShowColorPicker((current) => !current)
                           setShowMoveMenu(false)
@@ -467,13 +527,26 @@ export function TaskItem({
                         size="sm"
                         variant="ghost"
                       >
-                        Change color
+                        <Palette className="h-4 w-4" /> Change color{' '}
+                        <ChevronDown className="ml-auto h-4 w-4" />
                       </Button>
                     ) : null}
 
+                    {showColorPicker && task.category_id === null ? (
+                      <div className="px-3 py-2">
+                        <SavedColorPicker
+                          key={task.color}
+                          onChange={(color) => {
+                            void applyEdit(() => onUpdateTask({ id: task.id, color }))
+                            closeMenu()
+                          }}
+                          value={task.color ?? DEFAULT_TASK_COLOR}
+                        />
+                      </div>
+                    ) : null}
                     <Button
-                      className="flex w-full items-center justify-start gap-2 px-3 py-2 text-left text-sm text-red-300 transition hover:bg-surface-hover"
-                      onClick={() => {
+                      className={`${menuAction} text-red-300 hover:text-red-200`}
+                      onClick={async () => {
                         const confirmed = window.confirm(
                           `Move ${task.name} to Trash? Its session history will be preserved.`
                         )
@@ -481,11 +554,7 @@ export function TaskItem({
 
                         closeMenu()
                         setIsDeleting(true)
-                        window.setTimeout(() => {
-                          void Promise.resolve(onDeleteTask(task.id)).catch(() => {
-                            setIsDeleting(false)
-                          })
-                        }, 300)
+                        if (!(await applyEdit(() => onDeleteTask(task.id)))) setIsDeleting(false)
                       }}
                       size="sm"
                       variant="ghost"
@@ -499,27 +568,15 @@ export function TaskItem({
               : null}
           </div>
         </div>
-
-        {showColorPicker && task.category_id === null ? (
-          <div className="border-t border-surface-border px-10 py-3">
-            <ColorPicker
-              onChange={(color) => {
-                void onUpdateTask({ id: task.id, color })
-                closeMenu()
-              }}
-              value={task.color ?? DEFAULT_TASK_COLOR}
-            />
-          </div>
-        ) : null}
       </div>
 
       {dropPlacement === 'after' ? (
-        <span className="absolute -bottom-1 left-0 right-0 h-0.5 bg-ink-primary" />
+        <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent-primary" />
       ) : null}
 
-      {reorderError ? (
+      {actionError ? (
         <p className="mt-2 text-xs text-red-300" role="alert">
-          {reorderError}
+          {actionError}
         </p>
       ) : null}
     </div>

@@ -1,9 +1,18 @@
 import { useTimerSettingsStore } from '@/features/timer/stores/timerSettingsStore'
-import { midnightInZone, shiftDateKey } from '@/lib/timezone'
+import { dateKeyInZone, midnightInZone, shiftDateKey } from '@/lib/timezone'
 import { ManualSessionModal } from '@/features/sessions/components/ManualSessionModal'
 import { Trash } from '@/features/tasks/components/Trash'
 import { useMemo, useState, type ReactNode } from 'react'
-import { ChevronDown, ChevronRight, Download, Search } from 'lucide-react'
+import {
+  Archive,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  Plus,
+  Search,
+  SquareCheck,
+} from 'lucide-react'
+import { ActionMenu } from '@/components/ui/ActionMenu'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Spinner } from '@/components/ui/Spinner'
@@ -43,10 +52,6 @@ const HISTORY_RANGE_OPTIONS: Array<{ label: string; value: HistoryRange }> = [
   { label: 'All time', value: 'all-time' },
   { label: 'Custom', value: 'custom' },
 ]
-
-function toDateInputValue(date: Date) {
-  return date.toLocaleDateString('en-CA')
-}
 
 function toParsedDate(value: string) {
   const parsed = new Date(`${value}T00:00:00`)
@@ -109,6 +114,7 @@ function isWithinWindow(value: string | null | undefined, from: Date | null, to:
 }
 
 interface ArchivedItemsSectionProps<T extends { id: string }> {
+  icon: ReactNode
   title: string
   emptyMessage: string
   items: T[]
@@ -122,6 +128,7 @@ interface ArchivedItemsSectionProps<T extends { id: string }> {
 
 function ArchivedItemsSection<T extends { id: string }>({
   title,
+  icon,
   emptyMessage,
   items,
   isExpanded,
@@ -132,18 +139,17 @@ function ArchivedItemsSection<T extends { id: string }>({
   deleteConfirmation,
 }: ArchivedItemsSectionProps<T>) {
   return (
-    <section className="border-y border-surface-border">
+    <section className="rounded-xl border border-surface-border-subtle bg-surface-panel/40">
       <Button
         aria-expanded={isExpanded}
-        className="h-14 w-full justify-between rounded-none px-5 text-sm"
+        className="h-14 w-full justify-start gap-3 rounded-xl px-4 text-sm sm:text-base"
         onClick={onToggle}
         size="sm"
         variant="ghost"
       >
-        <span>
-          {title} ({items.length})
-        </span>
         {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+        {icon}
+        {title} ({items.length})
       </Button>
 
       {isExpanded ? (
@@ -154,7 +160,10 @@ function ArchivedItemsSection<T extends { id: string }>({
         ) : (
           <div className="divide-y divide-surface-border-subtle border-t border-surface-border-subtle px-5">
             {items.map((item) => (
-              <div className="flex items-center justify-between gap-2 py-3" key={item.id}>
+              <div
+                className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
+                key={item.id}
+              >
                 {renderItem(item)}
                 <div className="flex items-center gap-2">
                   <Button onClick={() => void onRestore(item.id)} size="sm" variant="ghost">
@@ -183,12 +192,10 @@ function ArchivedItemsSection<T extends { id: string }>({
 export function HistoryPage() {
   const timezone = useTimerSettingsStore((s) => s.timezone)
   const [manualOpen, setManualOpen] = useState(false)
-  const now = useMemo(() => new Date(), [])
+  const [today] = useState(() => dateKeyInZone(new Date(), timezone))
   const [range, setRange] = useState<HistoryRange>('month')
-  const [customFrom, setCustomFrom] = useState(
-    toDateInputValue(new Date(now.getFullYear(), now.getMonth(), 1))
-  )
-  const [customTo, setCustomTo] = useState(toDateInputValue(now))
+  const [customFrom, setCustomFrom] = useState(today.slice(0, 7) + '-01')
+  const [customTo, setCustomTo] = useState(today)
   const [showArchivedCategories, setShowArchivedCategories] = useState(false)
   const [showCompletedTasks, setShowCompletedTasks] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
@@ -256,18 +263,19 @@ export function HistoryPage() {
     const search = sessionSearch.trim().toLocaleLowerCase()
     if (!search) return sessions
 
+    const searchDate = new Intl.DateTimeFormat(undefined, { timeZone: timezone })
     return sessions.filter((session) => {
       const snapshot = snapshotSession(session)
       const values = [
         snapshot.taskNameSnapshot,
         snapshot.categoryNameSnapshot ?? 'Uncategorized',
         session.notes,
-        new Date(session.started_at).toLocaleDateString(),
+        searchDate.format(Date.parse(session.started_at)),
       ]
 
       return values.some((value) => value?.toLocaleLowerCase().includes(search))
     })
-  }, [sessionSearch, sessions])
+  }, [sessionSearch, sessions, timezone])
   const historyFocusSeconds = useMemo(
     () =>
       sessions.reduce(
@@ -303,7 +311,7 @@ export function HistoryPage() {
     }
   }
 
-  const handleSaveSessionEdit = async (values: SessionEditValues) => {
+  const handleSaveSessionEdit = (values: SessionEditValues) => {
     if (!editingSession) return
 
     const changes = {
@@ -318,8 +326,17 @@ export function HistoryPage() {
       ...(values.endedAt !== editingSession.ended_at ? { endedAt: values.endedAt } : {}),
       ...(values.notes !== editingSession.notes ? { notes: values.notes } : {}),
     }
-    if (Object.keys(changes).length) await updateSession.mutateAsync({ id: values.id, ...changes })
-    setEditingSession(null)
+    if (!Object.keys(changes).length) {
+      setEditingSession(null)
+      return
+    }
+    updateSession.mutate(
+      { id: values.id, ...changes },
+      {
+        onSuccess: () =>
+          setEditingSession((current) => (current?.id === values.id ? null : current)),
+      }
+    )
   }
 
   const handleDeleteSession = (session: SessionWithTask) => {
@@ -370,61 +387,79 @@ export function HistoryPage() {
   }
 
   return (
-    <section className="space-y-7">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-surface-border pb-5">
-        <h1 className="text-4xl font-semibold tracking-[-0.045em]">History</h1>
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" onClick={() => setManualOpen(true)}>
+    <section className="space-y-6 sm:space-y-7">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="page-title">History</h1>
+        <div className="flex items-center gap-2">
+          <ActionMenu
+            align="left"
+            trigger={{
+              disabled:
+                !isHistoryWindowValid ||
+                sessionsLoading ||
+                !!sessionsError ||
+                sessions.length === 0,
+              loading: !!activeExportFormat,
+              'aria-label': 'Export sessions',
+              title: 'Export all sessions in this range',
+              className: 'px-3',
+              children: (
+                <>
+                  <Download className="h-4 w-4" />
+                  <span className="hidden sm:inline">Export</span>
+                  <ChevronDown className="hidden h-4 w-4 sm:block" />
+                </>
+              ),
+            }}
+          >
+            {(['csv', 'json'] as const).map((format) => (
+              <Button
+                className="w-full justify-start"
+                key={format}
+                onClick={() => void handleExport(format)}
+                variant="ghost"
+              >
+                Export {format.toUpperCase()}
+              </Button>
+            ))}
+          </ActionMenu>
+          <Button variant="filled" className="px-3 sm:px-4" onClick={() => setManualOpen(true)}>
+            <Plus className="h-4 w-4" />
             Add session
           </Button>
-          {(['csv', 'json'] as const).map((format) => (
-            <Button
-              disabled={!isHistoryWindowValid || sessionsLoading}
-              key={format}
-              loading={activeExportFormat === format}
-              onClick={() => void handleExport(format)}
-              size="sm"
-              variant={format === 'csv' ? 'filled' : 'outlined'}
-            >
-              <Download className="h-4 w-4" />
-              {format.toUpperCase()}
-            </Button>
-          ))}
         </div>
       </header>
 
-      <section className="border-b border-surface-border pb-4">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="grid grid-cols-3 gap-x-2 sm:inline-flex">
-            {HISTORY_RANGE_OPTIONS.map((option) => (
-              <Button
-                className={`min-w-0 rounded-none border-b-2 px-2 sm:min-w-[72px] ${
-                  range === option.value
-                    ? 'border-b-accent-primary text-ink-primary'
-                    : 'border-b-transparent'
-                }`}
-                key={option.value}
-                onClick={() => setRange(option.value)}
-                size="sm"
-                variant="ghost"
-              >
-                {option.label}
-              </Button>
-            ))}
-          </div>
-
-          <label className="relative block w-full max-w-sm">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-tertiary" />
-            <Input
-              aria-label="Search sessions"
-              className="pl-9"
-              onChange={(event) => setSessionSearch(event.target.value)}
-              placeholder="Search sessions"
-              type="search"
-              value={sessionSearch}
-            />
-          </label>
+      <section>
+        <div
+          className="period-switch hidden sm:inline-flex"
+          role="group"
+          aria-label="History range"
+        >
+          {HISTORY_RANGE_OPTIONS.map((option) => (
+            <button
+              className="period-option px-3 lg:px-5"
+              key={option.value}
+              type="button"
+              aria-pressed={range === option.value}
+              onClick={() => setRange(option.value)}
+            >
+              {option.label}
+            </button>
+          ))}
         </div>
+        <select
+          className="form-control sm:hidden"
+          aria-label="History range"
+          value={range}
+          onChange={(event) => setRange(event.target.value as HistoryRange)}
+        >
+          {HISTORY_RANGE_OPTIONS.map((option) => (
+            <option value={option.value} key={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
 
         {range === 'custom' ? (
           <div className="mt-4 grid gap-3 border-t border-surface-border-subtle pt-4 sm:grid-cols-2">
@@ -446,50 +481,60 @@ export function HistoryPage() {
         ) : null}
 
         {!isHistoryWindowValid ? (
-          <p className="mt-2 text-sm text-red-300">Pick a valid custom start/end date range.</p>
+          <p className="mt-2 text-sm text-red-300">
+            Choose a start date on or before the end date.
+          </p>
         ) : null}
       </section>
 
-      <section className="grid grid-cols-3 divide-x divide-surface-border border-y border-surface-border">
-        <article className="min-w-0 px-2 py-4 sm:px-5">
-          <p className="text-xl font-medium leading-none tabular-nums tracking-tight sm:text-[30px]">
-            {sessions.length}
-          </p>
-          <p className="mt-3 text-[11px] font-medium uppercase tracking-[0.04em] sm:text-xs text-ink-tertiary">
-            Sessions
-          </p>
-        </article>
+      <dl className="summary-strip grid grid-cols-[1fr_1.25fr_1fr] divide-x divide-surface-border-subtle py-4 sm:grid-cols-3 sm:py-5">
+        {[
+          ['Sessions', sessions.length],
+          ['Focus time', formatDuration(historyFocusSeconds)],
+          ['Tasks completed', filteredCompletedTasks.length],
+        ].map(([label, value]) => (
+          <div key={label} className="flex min-w-0 flex-col justify-between px-2.5 sm:px-5 xl:px-7">
+            <dt className="summary-label">
+              {label === 'Tasks completed' ? (
+                <>
+                  <span className="sm:hidden">Tasks done</span>
+                  <span className="hidden sm:inline">Tasks completed</span>
+                </>
+              ) : (
+                label
+              )}
+            </dt>
+            <dd className="summary-value max-sm:text-lg">
+              {!isHistoryWindowValid ||
+              (label !== 'Tasks completed' && (sessionsLoading || sessionsError))
+                ? '—'
+                : value}
+            </dd>
+          </div>
+        ))}
+      </dl>
 
-        <article className="min-w-0 px-2 py-4 sm:px-5">
-          <p className="text-xl font-medium leading-none tabular-nums tracking-tight sm:text-[30px]">
-            {formatDuration(historyFocusSeconds)}
-          </p>
-          <p className="mt-3 text-[11px] font-medium uppercase tracking-[0.04em] sm:text-xs text-ink-tertiary">
-            Focus time
-          </p>
-        </article>
-
-        <article className="min-w-0 px-2 py-4 sm:px-5">
-          <p className="text-xl font-medium leading-none tabular-nums tracking-tight sm:text-[30px]">
-            {filteredCompletedTasks.length}
-          </p>
-          <p className="mt-3 text-[11px] font-medium uppercase tracking-[0.04em] sm:text-xs text-ink-tertiary">
-            Tasks completed
-          </p>
-        </article>
-      </section>
-
-      <section className="border-y border-surface-border">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-border px-5 py-4">
-          <h2 className="text-lg font-medium text-ink-primary">Session log</h2>
-          {sessionSearch.trim() ? (
-            <p className="text-xs text-ink-tertiary" role="status">
-              {filteredSessions.length} matching{' '}
-              {filteredSessions.length === 1 ? 'session' : 'sessions'}
-            </p>
-          ) : null}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="section-title">Session log</h2>
+          <div className="relative w-full sm:w-72">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-tertiary" />
+            <Input
+              aria-label="Search sessions"
+              className="h-10 bg-surface-panel/40 pl-9"
+              onChange={(event) => setSessionSearch(event.target.value)}
+              placeholder="Search sessions"
+              type="search"
+              value={sessionSearch}
+            />
+          </div>
         </div>
-
+        {sessionSearch.trim() && filteredSessions.length > 0 ? (
+          <p className="text-sm text-ink-secondary" role="status">
+            {filteredSessions.length} matching{' '}
+            {filteredSessions.length === 1 ? 'session' : 'sessions'}
+          </p>
+        ) : null}
         {lastDeletedSession ? (
           <div
             className="flex items-center justify-end gap-2 border-b border-surface-border-subtle px-5 py-3"
@@ -507,7 +552,7 @@ export function HistoryPage() {
           </div>
         ) : null}
 
-        {sessionsLoading ? (
+        {!isHistoryWindowValid ? null : sessionsLoading ? (
           <div className="flex items-center gap-2 p-5 text-sm text-ink-secondary">
             <Spinner />
             Loading sessions...
@@ -517,12 +562,17 @@ export function HistoryPage() {
             {getErrorMessage(sessionsError, 'Unable to load sessions right now.')}
           </p>
         ) : (
-          <div className="px-2 pb-2 pt-4 sm:px-4">
+          <div>
             <SessionLog
+              key={JSON.stringify([range, customFrom, customTo, sessionSearch])}
+              emptyMessage={sessionSearch.trim() ? 'No sessions match your search.' : undefined}
               deletingSessionId={softDeleteSession.isPending ? softDeleteSession.variables : null}
               focusRange={historyWindow ?? undefined}
               onDelete={handleDeleteSession}
-              onEdit={setEditingSession}
+              onEdit={(session) => {
+                updateSession.reset()
+                setEditingSession(session)
+              }}
               sessions={filteredSessions}
             />
           </div>
@@ -531,47 +581,54 @@ export function HistoryPage() {
 
       {exportError ? <p className="text-sm text-red-300">{exportError}</p> : null}
 
-      <ArchivedItemsSection
-        deleteConfirmation={(category) =>
-          `Move ${category.name} and its tasks to Trash? You can restore them later.`
-        }
-        emptyMessage="No archived categories."
-        items={filteredArchivedCategories}
-        isExpanded={showArchivedCategories}
-        onDelete={(id) => deleteCategory.mutateAsync(id)}
-        onRestore={(id) => updateCategory.mutateAsync({ id, archivedAt: null })}
-        onToggle={() => setShowArchivedCategories((current) => !current)}
-        renderItem={(category) => (
-          <div className="flex min-w-0 items-center gap-2">
-            <span
-              className="inline-block h-2.5 w-2.5 rounded-full"
-              style={{ backgroundColor: category.color }}
-            />
-            <span className="truncate text-sm text-ink-primary">{category.name}</span>
-          </div>
-        )}
-        title="Archived categories"
-      />
+      <div className="space-y-3">
+        <ArchivedItemsSection
+          icon={<SquareCheck className="h-[18px] w-[18px]" />}
+          deleteConfirmation={(task) =>
+            `Move ${task.name} to Trash? Its session history will be preserved.`
+          }
+          emptyMessage="No completed tasks."
+          items={filteredCompletedTasks}
+          isExpanded={showCompletedTasks}
+          onDelete={(id) => deleteTask.mutate(id)}
+          onRestore={(id) => updateTask.mutate({ id, completedAt: null })}
+          onToggle={() => setShowCompletedTasks((current) => !current)}
+          renderItem={(task) => (
+            <div className="min-w-0">
+              <p className="truncate text-sm text-ink-primary">{task.name}</p>
+              <p className="truncate text-xs text-ink-tertiary">
+                {task.categories?.name ?? 'Uncategorized'}
+              </p>
+            </div>
+          )}
+          title="Completed tasks"
+        />
 
-      <ArchivedItemsSection
-        deleteConfirmation={(task) =>
-          `Move ${task.name} to Trash? Its session history will be preserved.`
-        }
-        emptyMessage="No completed tasks."
-        items={filteredCompletedTasks}
-        isExpanded={showCompletedTasks}
-        onDelete={(id) => deleteTask.mutateAsync(id)}
-        onRestore={(id) => updateTask.mutateAsync({ id, completedAt: null })}
-        onToggle={() => setShowCompletedTasks((current) => !current)}
-        renderItem={(task) => (
-          <div className="min-w-0">
-            <p className="truncate text-sm text-ink-primary">{task.name}</p>
-            <p className="text-xs text-ink-tertiary">{task.categories?.name ?? 'Uncategorized'}</p>
-          </div>
-        )}
-        title="Completed tasks"
-      />
+        <ArchivedItemsSection
+          icon={<Archive className="h-[18px] w-[18px]" />}
+          deleteConfirmation={(category) =>
+            `Move ${category.name} and its tasks to Trash? You can restore them later.`
+          }
+          emptyMessage="No archived categories."
+          items={filteredArchivedCategories}
+          isExpanded={showArchivedCategories}
+          onDelete={(id) => deleteCategory.mutate(id)}
+          onRestore={(id) => updateCategory.mutate({ id, archivedAt: null })}
+          onToggle={() => setShowArchivedCategories((current) => !current)}
+          renderItem={(category) => (
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                className="inline-block h-2.5 w-2.5 rounded-full"
+                style={{ backgroundColor: category.color }}
+              />
+              <span className="truncate text-sm text-ink-primary">{category.name}</span>
+            </div>
+          )}
+          title="Archived categories"
+        />
 
+        <Trash />
+      </div>
       {mutationError ? (
         <p className="text-sm text-red-300" role="alert">
           {getErrorMessage(mutationError, 'Unable to update history right now.')}
@@ -594,7 +651,6 @@ export function HistoryPage() {
       {manualOpen ? (
         <ManualSessionModal tasks={sessionTasks} onClose={() => setManualOpen(false)} />
       ) : null}
-      <Trash />
     </section>
   )
 }

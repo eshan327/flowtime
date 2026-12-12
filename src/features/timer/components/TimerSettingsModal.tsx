@@ -58,7 +58,9 @@ export function TimerSettingsModal({ isOpen, onClose }: TimerSettingsModalProps)
   const timeZones = useMemo(
     () =>
       [...new Set([timezone, 'UTC', ...Intl.supportedValuesOf('timeZone')])].map((zone) => (
-        <option key={zone}>{zone}</option>
+        <option key={zone} value={zone}>
+          {zone.replaceAll('_', ' ')}
+        </option>
       )),
     [timezone]
   )
@@ -84,7 +86,7 @@ export function TimerSettingsModal({ isOpen, onClose }: TimerSettingsModalProps)
             Time zone
             <select
               aria-label="Time zone"
-              className="mt-2 h-10 w-full rounded-lg border border-surface-border bg-surface-panel px-3"
+              className="form-control mt-2"
               value={timezone}
               onChange={(e) => setTimezone(e.target.value)}
             >
@@ -147,7 +149,7 @@ export function TimerSettingsModal({ isOpen, onClose }: TimerSettingsModalProps)
 
               <div className="mt-2 flex gap-2">
                 <select
-                  className="h-10 min-w-0 flex-1 rounded-lg border border-surface-border bg-surface-panel px-3 py-2 text-sm text-ink-primary outline-none transition-colors duration-150 focus:border-accent-primary focus:ring-2 focus:ring-accent-primary/15 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="form-control flex-1 disabled:cursor-not-allowed disabled:opacity-50"
                   disabled={!chimeEnabled}
                   id="chime-sound"
                   onChange={(event) => setChimeId(sanitizeChimeId(event.target.value))}

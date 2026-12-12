@@ -3,7 +3,7 @@ import { Archive, ArrowDown, ArrowUp, Plus, Settings2, Trash2 } from 'lucide-rea
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
-import { ColorPicker } from '@/features/tasks/components/ColorPicker'
+import { SavedColorPicker } from '@/features/tasks/components/ColorPicker'
 import { getErrorMessage } from '@/lib/errorMessages'
 import { getStepMovePosition, sortByPositionAndCreatedAt } from '@/lib/ordering'
 import type { Category } from '@/types'
@@ -88,59 +88,81 @@ export function CategoryTabs({
 
   return (
     <>
-      <div className="space-y-6 border-b border-surface-border">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <h1 className="text-4xl font-semibold tracking-[-0.045em]">Tasks</h1>
+      <div
+        className={
+          categories.length
+            ? 'space-y-4 border-b border-surface-border-subtle sm:space-y-5'
+            : undefined
+        }
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="page-title">Tasks</h1>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <Button onClick={openManager} variant="ghost">
-              <Settings2 className="h-4 w-4" />
-              Organize
-            </Button>
-            <Button onClick={onAddCategory} variant="filled">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+            {categories.length > 0 && (
+              <Button
+                aria-label="Organize categories"
+                title="Organize categories"
+                className="h-11 px-3"
+                onClick={openManager}
+                variant="ghost"
+              >
+                <Settings2 className="h-4 w-4" />
+                <span className="hidden sm:inline">Organize</span>
+              </Button>
+            )}
+            <Button
+              className="h-11 gap-1.5 px-2.5 sm:px-4"
+              onClick={onAddCategory}
+              variant="outlined"
+            >
               <Plus className="h-4 w-4" />
               <span>New category</span>
             </Button>
           </div>
         </div>
 
-        <div className="flex min-w-0 items-center gap-7 overflow-x-auto">
-          <button
-            aria-pressed={activeTab === 'all'}
-            className={`shrink-0 border-b-2 px-1 pb-4 pt-1 text-[15px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-accent-primary/70 ${
-              activeTab === 'all'
-                ? 'border-accent-primary font-medium text-ink-primary'
-                : 'border-transparent text-ink-tertiary hover:text-ink-primary'
-            }`}
-            onClick={() => onChangeTab('all')}
-            type="button"
-          >
-            All
-          </button>
+        {categories.length > 0 && (
+          <div className="flex min-w-0 items-center gap-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:gap-7">
+            <button
+              aria-pressed={activeTab === 'all'}
+              className={`min-h-11 shrink-0 border-b-2 px-1 py-2.5 text-[15px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-primary/70 ${
+                activeTab === 'all'
+                  ? 'border-accent-primary font-medium text-accent-primary'
+                  : 'border-transparent text-ink-tertiary hover:text-ink-primary'
+              }`}
+              onClick={() => onChangeTab('all')}
+              type="button"
+            >
+              All
+            </button>
 
-          {orderedCategories.map((category) => {
-            const isActive = activeTab === category.id
-            return (
-              <button
-                aria-pressed={isActive}
-                className={`flex shrink-0 items-center gap-2 border-b-2 px-1 pb-4 pt-1 text-[15px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-accent-primary/70 ${
-                  isActive
-                    ? 'border-accent-primary font-medium text-ink-primary'
-                    : 'border-transparent text-ink-tertiary hover:text-ink-primary'
-                }`}
-                key={category.id}
-                onClick={() => onChangeTab(category.id)}
-                type="button"
-              >
-                <span
-                  className="h-2.5 w-2.5 rounded-full"
-                  style={{ backgroundColor: category.color }}
-                />
-                {category.name}
-              </button>
-            )
-          })}
-        </div>
+            {orderedCategories.map((category) => {
+              const isActive = activeTab === category.id
+              return (
+                <button
+                  aria-pressed={isActive}
+                  className={`flex min-h-11 max-w-60 shrink-0 items-center gap-2 border-b-2 px-1 py-2.5 text-[15px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-primary/70 ${
+                    isActive
+                      ? 'border-accent-primary font-medium text-accent-primary'
+                      : 'border-transparent text-ink-tertiary hover:text-ink-primary'
+                  }`}
+                  key={category.id}
+                  onClick={() => onChangeTab(category.id)}
+                  type="button"
+                >
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: category.color }}
+                  />
+                  <span className="truncate" title={category.name}>
+                    {category.name}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )}
       </div>
 
       <Modal
@@ -165,13 +187,14 @@ export function CategoryTabs({
             </Button>
           </div>
         ) : (
-          <div className="grid gap-4 md:grid-cols-[0.9fr_1.1fr] md:divide-x md:divide-surface-border-subtle">
-            <div className="space-y-1 p-1 md:pr-4">
+          <div className="grid min-w-0 gap-4 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] md:divide-x md:divide-surface-border-subtle">
+            <div className="max-h-44 min-w-0 space-y-1 overflow-y-auto p-1 md:max-h-96 md:pr-4">
               {orderedCategories.map((category) => (
                 <button
-                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition ${
+                  aria-pressed={selectedId === category.id}
+                  className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition-colors ${
                     selectedId === category.id
-                      ? 'bg-surface-hover text-ink-primary'
+                      ? 'bg-accent-primary/10 text-accent-primary'
                       : 'text-ink-secondary hover:bg-surface-hover/60 hover:text-ink-primary'
                   }`}
                   key={category.id}
@@ -183,7 +206,7 @@ export function CategoryTabs({
                   type="button"
                 >
                   <span
-                    className="h-3 w-3 rounded-full"
+                    className="h-3 w-3 shrink-0 rounded-full"
                     style={{ backgroundColor: category.color }}
                   />
                   <span className="truncate">{category.name}</span>
@@ -192,7 +215,7 @@ export function CategoryTabs({
             </div>
 
             {selectedCategory ? (
-              <div className="p-1 md:pl-4">
+              <div className="min-w-0 p-1 md:pl-4">
                 <Input
                   disabled={isSaving}
                   error={error ?? undefined}
@@ -203,7 +226,7 @@ export function CategoryTabs({
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') {
                       event.preventDefault()
-                      saveName()
+                      event.currentTarget.blur()
                     }
                   }}
                   value={draftName}
@@ -213,7 +236,8 @@ export function CategoryTabs({
                   <p className="mb-2 text-xs uppercase tracking-[0.12em] text-ink-tertiary">
                     Color
                   </p>
-                  <ColorPicker
+                  <SavedColorPicker
+                    key={selectedCategory.id + selectedCategory.color}
                     onChange={(color) => {
                       void runAction(
                         () => onRecolorCategory(selectedCategory.id, color),
@@ -224,9 +248,10 @@ export function CategoryTabs({
                   />
                 </div>
 
-                <div className="mt-5 flex gap-2">
+                <div className="mt-5 flex flex-wrap gap-2">
                   <Button
                     aria-label="Move category up"
+                    className="h-11 px-2.5"
                     disabled={
                       isSaving ||
                       getStepMovePosition(orderedCategories, selectedCategory.id, -1) === null
@@ -239,6 +264,7 @@ export function CategoryTabs({
                   </Button>
                   <Button
                     aria-label="Move category down"
+                    className="h-11 px-2.5"
                     disabled={
                       isSaving ||
                       getStepMovePosition(orderedCategories, selectedCategory.id, 1) === null
@@ -255,6 +281,7 @@ export function CategoryTabs({
                   <div className="flex flex-wrap gap-2">
                     <Button
                       disabled={isSaving}
+                      className="h-11"
                       onClick={() => {
                         void runAction(
                           () => onArchiveCategory(selectedCategory.id),
@@ -269,7 +296,7 @@ export function CategoryTabs({
                       <Archive className="h-4 w-4" /> Archive
                     </Button>
                     <Button
-                      className="text-red-300 hover:text-red-200"
+                      className="h-11 text-red-300 hover:text-red-200"
                       disabled={isSaving}
                       onClick={() => {
                         if (

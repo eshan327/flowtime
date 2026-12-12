@@ -1,6 +1,6 @@
 import { useTimerSettingsStore } from '@/features/timer/stores/timerSettingsStore'
 import { dateKeyInZone } from '@/lib/timezone'
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DEFAULT_NEUTRAL_COLOR, EMPTY_HEATMAP_COLOR } from '@/lib/colors'
 import { formatDuration } from '@/lib/formatting'
 import type { HeatmapDay } from '@/types'
@@ -58,6 +58,18 @@ export const HeatmapGrid = memo(function HeatmapGrid({
   const timezone = useTimerSettingsStore((s) => s.timezone)
   const [tooltip, setTooltip] = useState<HeatmapTooltipState | null>(null)
 
+  const showingTooltip = tooltip !== null
+  useEffect(() => {
+    if (!showingTooltip) return
+    const dismiss = () => setTooltip(null)
+    window.addEventListener('scroll', dismiss)
+    window.addEventListener('resize', dismiss)
+    return () => {
+      window.removeEventListener('scroll', dismiss)
+      window.removeEventListener('resize', dismiss)
+    }
+  }, [showingTooltip])
+
   const { weeks, monthRanges } = useMemo(() => {
     const map = new Map(data.map((entry) => [entry.date, entry]))
 
@@ -106,10 +118,8 @@ export const HeatmapGrid = memo(function HeatmapGrid({
       nextWeeks.push(weekDays)
     }
 
-    const ranges = labels.map((entry) => ({
-      label: entry.label,
-      startIndex: entry.index,
-    }))
+    // Skip a partial first month if its label would run into the second.
+    const ranges = labels.filter((_, index) => index > 0 || labels[1]?.index > 1)
 
     return { weeks: nextWeeks, monthRanges: ranges }
   }, [data, timezone])
@@ -160,6 +170,10 @@ export const HeatmapGrid = memo(function HeatmapGrid({
         style={{ gridTemplateColumns: 'repeat(52, minmax(0, 1fr))' }}
         onKeyDown={(event) => {
           if (!(event.target instanceof HTMLButtonElement)) return
+          if (event.key === 'Escape') {
+            setTooltip(null)
+            return
+          }
           const offsets: Record<string, number> = {
             ArrowLeft: -7,
             ArrowRight: 7,
@@ -191,7 +205,7 @@ export const HeatmapGrid = memo(function HeatmapGrid({
                   aria-pressed={selectedDate === day.date}
                   data-index={weekIndex * 7 + dayIndex}
                   tabIndex={day.date === tabbableDate ? 0 : -1}
-                  className={`aspect-square w-full rounded-[2px] outline-none hover:ring-1 hover:ring-ink-primary focus-visible:ring-1 focus-visible:ring-accent-primary ${
+                  className={`aspect-square w-full scroll-ml-10 rounded-[3px] outline-none hover:ring-1 hover:ring-ink-primary focus-visible:ring-1 focus-visible:ring-accent-primary ${
                     selectedDate === day.date
                       ? 'ring-2 ring-accent-primary ring-offset-1 ring-offset-surface-panel'
                       : ''
@@ -199,11 +213,17 @@ export const HeatmapGrid = memo(function HeatmapGrid({
                   key={day.date}
                   onBlur={() => setTooltip(null)}
                   onClick={() => {
+                    setTooltip(null)
                     onSelectDay?.(day)
                   }}
                   onFocus={(event) => setTooltipFromEvent(event, day)}
-                  onMouseEnter={(event) => setTooltipFromEvent(event, day)}
-                  onMouseLeave={() => setTooltip(null)}
+                  onPointerEnter={(event) => {
+                    if (event.pointerType === 'mouse') setTooltipFromEvent(event, day)
+                  }}
+                  onPointerDown={(event) => {
+                    if (event.pointerType === 'touch') setTooltipFromEvent(event, day)
+                  }}
+                  onPointerLeave={() => setTooltip(null)}
                   style={{ backgroundColor: getHeatmapColor(day) }}
                   type="button"
                 />
@@ -220,25 +240,25 @@ export const HeatmapGrid = memo(function HeatmapGrid({
       <div
         ref={scrollArea}
         onScroll={() => setTooltip(null)}
-        className="-mx-1 min-w-0 overflow-x-auto px-1 pb-1"
+        className="-mx-1 min-w-0 overflow-x-auto px-1 pb-2"
       >
-        <div className="grid min-w-[42rem] grid-cols-[20px_1fr] gap-2">
+        <div className="grid min-w-[48rem] grid-cols-[28px_1fr] gap-2 [@media(pointer:coarse)]:min-w-[72rem]">
           <div />
 
           <div className="relative min-h-4">
             {monthRanges.map((month) => (
               <span
-                className="absolute top-0 whitespace-nowrap text-[10px] text-ink-tertiary"
-                key={`${month.label}-${month.startIndex}`}
-                style={{ left: `${(month.startIndex / 52) * 100}%` }}
+                className="absolute top-0 whitespace-nowrap text-[11px] text-ink-tertiary"
+                key={`${month.label}-${month.index}`}
+                style={{ left: `min(${(month.index / 52) * 100}%, 100% - 1.5rem)` }}
               >
                 {month.label}
               </span>
             ))}
           </div>
 
-          <div className="grid grid-rows-7 gap-[2px] text-[10px] text-ink-tertiary">
-            {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((label, index) => (
+          <div className="sticky left-0 z-[1] grid grid-rows-7 gap-[2px] bg-surface-page text-[11px] text-ink-tertiary">
+            {['', 'Mon', '', 'Wed', '', 'Fri', ''].map((label, index) => (
               <div className="flex items-center" key={`${label}-${index}`}>
                 {label}
               </div>
@@ -250,13 +270,13 @@ export const HeatmapGrid = memo(function HeatmapGrid({
       </div>
 
       <div className="mt-3 flex flex-wrap items-center justify-end gap-3 text-[11px] text-ink-tertiary">
-        <span>Color = top category</span>
+        <span>Color shows the top category</span>
         <span
           className="flex items-center gap-1"
           aria-label="Higher intensity means more focus time"
         >
           <span>Less</span>
-          {[0.25, 0.5, 0.75, 1].map((opacity) => (
+          {[0.3, 0.55, 0.8, 1].map((opacity) => (
             <span
               className="h-2.5 w-2.5 rounded-[2px]"
               key={opacity}
@@ -269,17 +289,31 @@ export const HeatmapGrid = memo(function HeatmapGrid({
 
       {tooltip && tooltipPosition ? (
         <div
-          className="pointer-events-none fixed z-50 w-[240px] max-w-[calc(100vw-16px)] rounded-[4px] border border-surface-border bg-surface-panel p-3 text-xs text-ink-secondary shadow-xl"
+          className="pointer-events-none fixed z-50 w-[240px] max-w-[calc(100vw-16px)] rounded-xl border border-surface-border bg-surface-panel p-3 text-xs tabular-nums shadow-xl"
           style={{ left: tooltipPosition.left, top: tooltipPosition.top }}
         >
-          <p className="text-ink-primary">{tooltip.date}</p>
-          <p className="mt-1">{formatDuration(tooltip.totalSeconds)}</p>
+          <p className="flex justify-between gap-2 font-medium">
+            <span>
+              {new Date(tooltip.date + 'T00:00:00Z').toLocaleDateString('en-US', {
+                month: 'short',
+                day: 'numeric',
+                year: 'numeric',
+                timeZone: 'UTC',
+              })}
+            </span>
+            {formatDuration(tooltip.totalSeconds)}
+          </p>
 
           {tooltip.byCategory.length > 0 ? (
             <div className="mt-2 space-y-1">
               {tooltip.byCategory.map((bucket) => (
-                <p key={`${tooltip.date}-${bucket.categoryId ?? 'uncategorized'}`}>
-                  {bucket.categoryName}: {formatDuration(bucket.seconds)}
+                <p key={bucket.categoryId} className="flex items-center gap-2 text-ink-secondary">
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: bucket.color }}
+                  />
+                  <span className="mr-auto truncate">{bucket.categoryName}</span>
+                  <span className="shrink-0">{formatDuration(bucket.seconds)}</span>
                 </p>
               ))}
             </div>

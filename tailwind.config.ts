@@ -5,6 +5,7 @@ export default {
   darkMode: 'class',
   theme: {
     extend: {
+      screens: { tablet: '960px' },
       fontFamily: {
         sans: ['system-ui', 'sans-serif'],
       },

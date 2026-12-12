@@ -30,6 +30,14 @@
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
   }
 
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+
+  html {
+    scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+  }
+
   ::selection {
     background: rgb(var(--accent-primary));
     color: #181926;
@@ -42,6 +50,7 @@
 
   ::-webkit-scrollbar {
     width: 4px;
+    height: 4px;
   }
 
   ::-webkit-scrollbar-track {
@@ -63,11 +72,87 @@
   }
 }
 
+@layer components {
+  .page-title {
+    @apply text-3xl font-semibold tracking-[-0.04em] sm:text-4xl;
+  }
+
+  .section-title {
+    @apply text-xl font-semibold tracking-[-0.025em] sm:text-[22px];
+  }
+
+  .summary-strip {
+    @apply rounded-xl border border-surface-border-subtle bg-surface-panel/60;
+  }
+
+  .period-switch {
+    @apply inline-flex gap-1 rounded-xl border border-surface-border-subtle bg-surface-panel/60 p-1;
+  }
+
+  .period-option {
+    @apply h-9 rounded-lg px-4 text-sm font-medium text-ink-secondary transition-colors hover:bg-surface-hover/60 hover:text-ink-primary;
+  }
+
+  .period-option[aria-pressed='true'] {
+    @apply bg-accent-primary/20 text-accent-primary;
+  }
+
+  .summary-label {
+    @apply text-xs text-ink-tertiary sm:text-sm;
+  }
+
+  .summary-value {
+    @apply mt-2 font-semibold leading-none tabular-nums tracking-tight text-ink-primary sm:text-[28px] xl:text-[32px];
+  }
+
+  select.form-control {
+    @apply h-11 appearance-none pr-9;
+    background: rgb(var(--surface-panel))
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23ccccda' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      right 12px center / 16px no-repeat;
+  }
+
+  .session-grid {
+    @apply items-center px-4 tablet:grid-cols-[76px_minmax(0,1.5fr)_minmax(0,1fr)_64px_60px_minmax(0,1.3fr)_36px] tablet:gap-x-2.5 xl:grid-cols-[88px_minmax(0,1.5fr)_minmax(0,1fr)_80px_72px_minmax(0,1.4fr)_36px] xl:gap-x-4;
+  }
+
+  .form-control {
+    @apply block min-h-10 min-w-0 w-full rounded-lg border border-surface-border bg-surface-panel px-3 py-2 text-sm text-ink-primary transition-colors placeholder:text-ink-tertiary focus:border-accent-primary focus:outline-none focus:ring-2 focus:ring-accent-primary/15;
+  }
+}
+
 @layer utilities {
+  @media (pointer: coarse) {
+    input:not([type='checkbox']):not([type='color']),
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
+
   .timer-dial {
     container-type: inline-size;
     contain: paint;
-    width: min(100%, clamp(15rem, 100svh - 23rem, 28.75rem));
+    width: min(100%, clamp(15rem, 100svh - 20rem, 28.75rem));
+  }
+
+  /* Leave space for the mobile header, bottom navigation and safe area. */
+  @media (max-width: 767px) {
+    .timer-dial {
+      width: min(100%, clamp(13rem, 100svh - 24rem - env(safe-area-inset-bottom), 28.75rem));
+    }
+  }
+
+  @media (max-width: 767px) and (max-height: 640px) {
+    main:has(.timer-panel) {
+      padding-block: 0.5rem;
+    }
+
+    .timer-panel .timer-workspace,
+    .timer-workspace fieldset,
+    .timer-panel .timer-summary {
+      margin-top: 0.75rem;
+    }
   }
 
   @media (min-width: 560px) and (max-height: 560px) {
@@ -93,19 +178,20 @@
       width: min(100%, 65svh);
     }
 
-    .timer-panel .timer-summary {
-      grid-column: 1 / -1;
-      margin-top: 1rem;
-      padding-top: 0.75rem;
+    .timer-workspace kbd {
+      display: none;
+    }
+
+    @media (max-width: 767px) {
+      .timer-workspace .timer-dial {
+        width: min(100%, max(10rem, 100svh - 10rem - env(safe-area-inset-bottom)));
+      }
     }
   }
 
   @media (pointer: coarse) {
-    body kbd {
-      display: none;
-    }
-
-    .timer-workspace > p:has(kbd) {
+    body kbd,
+    .timer-workspace kbd {
       display: none;
     }
 

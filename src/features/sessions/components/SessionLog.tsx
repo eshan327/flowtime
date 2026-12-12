@@ -1,6 +1,7 @@
 import { useTimerSettingsStore } from '@/features/timer/stores/timerSettingsStore'
 import { useMemo, useState } from 'react'
 import { MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { ActionMenu } from '@/components/ui/ActionMenu'
 import { Button } from '@/components/ui/Button'
 import { formatDuration } from '@/lib/formatting'
 import { snapshotSession } from '@/lib/sessionSnapshot'
@@ -12,6 +13,7 @@ interface SessionLogProps {
   onEdit?: (session: SessionWithTask) => void
   onDelete?: (session: SessionWithTask) => void
   deletingSessionId?: string | null
+  emptyMessage?: string
   pageSize?: number
   focusRange?: { from: Date | null; to: Date | null }
 }
@@ -25,6 +27,7 @@ export function SessionLog({
   onEdit,
   onDelete,
   deletingSessionId = null,
+  emptyMessage = 'No sessions in this range yet.',
   pageSize = 12,
   focusRange,
 }: SessionLogProps) {
@@ -47,7 +50,6 @@ export function SessionLog({
     [timezone]
   )
   const [page, setPage] = useState(1)
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null)
 
   const sortedSessions = useMemo(
     () => [...sessions].sort((a, b) => b.started_at.localeCompare(a.started_at)),
@@ -59,8 +61,11 @@ export function SessionLog({
 
   if (sortedSessions.length === 0) {
     return (
-      <p aria-live="polite" className="py-3 text-sm text-ink-tertiary">
-        No sessions in this range yet.
+      <p
+        aria-live="polite"
+        className="rounded-xl border border-dashed border-surface-border py-9 text-center text-sm text-ink-secondary"
+      >
+        {emptyMessage}
       </p>
     )
   }
@@ -70,90 +75,88 @@ export function SessionLog({
 
   return (
     <div>
-      <div className="hidden grid-cols-[94px_minmax(0,1.3fr)_minmax(0,1fr)_110px_110px_minmax(0,1.2fr)_36px] gap-4 border-b border-surface-border-subtle px-3 pb-3 text-[11px] font-medium uppercase tracking-[0.08em] text-ink-tertiary xl:grid">
-        <span>Time</span>
-        <span>Task</span>
-        <span>Category</span>
-        <span>Focus</span>
-        <span>Break</span>
-        <span>Notes</span>
-        <span className="sr-only">Actions</span>
-      </div>
+      <div className="rounded-xl border border-surface-border">
+        {pageSessions.map((session, index) => {
+          const snapshot = snapshotSession(session)
+          const displayStart = getDisplayStart(session, focusRange?.from)
+          const dateLabel = date.format(Date.parse(displayStart))
+          const showDateHeader =
+            index === 0 ||
+            date.format(Date.parse(getDisplayStart(pageSessions[index - 1], focusRange?.from))) !==
+              dateLabel
 
-      {pageSessions.map((session, index) => {
-        const snapshot = snapshotSession(session)
-        const displayStart = getDisplayStart(session, focusRange?.from)
-        const dateLabel = date.format(Date.parse(displayStart))
-        const showDateHeader =
-          index === 0 ||
-          date.format(Date.parse(getDisplayStart(pageSessions[index - 1], focusRange?.from))) !==
-            dateLabel
-
-        return (
-          <div key={session.id}>
-            {showDateHeader ? (
-              <p className="border-b border-surface-border px-3 py-3 text-xs font-medium text-ink-secondary">
-                {dateLabel}
-              </p>
-            ) : null}
-
-            <div className="grid grid-cols-[minmax(0,1fr)_auto_36px] items-center gap-x-2 gap-y-1.5 border-b border-surface-border-subtle px-3 py-4 transition-colors hover:bg-surface-hover/20 xl:grid-cols-[94px_minmax(0,1.3fr)_minmax(0,1fr)_110px_110px_minmax(0,1.2fr)_36px] xl:items-center xl:gap-4">
-              <p className="col-span-2 text-xs tabular-nums text-ink-tertiary xl:col-span-1">
-                {time.format(Date.parse(displayStart))}
-              </p>
-              <p className="col-span-2 truncate text-base text-ink-primary xl:col-span-1 xl:text-sm">
-                {snapshot.taskNameSnapshot ?? 'No task'}
-                {session.entry_source === 'manual' ? (
-                  <span className="ml-2 text-xs text-ink-tertiary"> · Manual</span>
-                ) : null}
-              </p>
-              <p className="col-span-2 flex min-w-0 items-center xl:col-span-1 gap-2 text-xs text-ink-secondary">
-                <span
-                  className="h-2 w-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: snapshot.categoryColorSnapshot ?? '#7f8ca8' }}
-                />
-                <span className="truncate">{snapshot.categoryNameSnapshot ?? 'Uncategorized'}</span>
-              </p>
-              <p className="text-xs tabular-nums text-ink-secondary max-xl:row-start-4">
-                <span className="mr-1 text-ink-tertiary xl:hidden">Focus</span>
-                {formatDuration(
-                  focusRange
-                    ? workSecondsInDateRange(session, focusRange.from, focusRange.to)
-                    : session.work_seconds
-                )}
-              </p>
-              <p className="text-xs tabular-nums text-ink-secondary max-xl:row-start-4">
-                <span className="mr-1 text-ink-tertiary xl:hidden">Break</span>
-                {formatDuration(session.break_seconds)}
-              </p>
-              <p className="col-span-2 truncate text-xs text-ink-tertiary xl:col-span-1">
-                {session.notes || '—'}
-              </p>
-
-              {onEdit || onDelete ? (
-                <div className="relative col-start-3 row-start-1 justify-self-end xl:col-auto xl:row-auto">
-                  <Button
-                    aria-expanded={openMenuId === session.id}
-                    aria-label="Session actions"
-                    loading={deletingSessionId === session.id}
-                    onClick={() =>
-                      setOpenMenuId((current) => (current === session.id ? null : session.id))
-                    }
-                    size="icon"
-                    variant="ghost"
-                  >
-                    <MoreHorizontal className="h-4 w-4" />
-                  </Button>
-                  {openMenuId === session.id ? (
-                    <div className="absolute right-0 top-10 z-20 min-w-32 overflow-hidden rounded-md border border-surface-border bg-surface-panel p-1 shadow-2xl">
+          return (
+            <div key={session.id} className="border-b border-surface-border-subtle last:border-b-0">
+              {showDateHeader ? (
+                <h3
+                  className={`border-b border-surface-border-subtle bg-surface-panel px-4 py-2.5 text-sm font-semibold text-ink-primary sm:text-base ${index === 0 ? 'rounded-t-xl' : ''}`}
+                >
+                  {dateLabel}
+                </h3>
+              ) : null}
+              {index === 0 && (
+                <div className="session-grid hidden border-b border-surface-border-subtle py-2.5 text-sm text-ink-tertiary tablet:grid">
+                  <span>Time</span>
+                  <span>Task</span>
+                  <span>Category</span>
+                  <span>Focus</span>
+                  <span>Break</span>
+                  <span>Notes</span>
+                  {onEdit || onDelete ? <span className="sr-only">Actions</span> : null}
+                </div>
+              )}
+              <div className="session-grid grid max-tablet:grid-cols-[minmax(0,1fr)_auto_36px] max-tablet:gap-x-2 gap-y-1 py-3 text-sm transition-colors hover:bg-surface-hover/20 tablet:py-1.5">
+                <p className="text-xs tabular-nums text-ink-secondary max-tablet:col-span-2 sm:text-sm">
+                  {time.format(Date.parse(displayStart))}
+                </p>
+                <p className="min-w-0 break-words font-medium text-ink-primary max-tablet:col-span-3 max-tablet:text-base">
+                  {snapshot.taskNameSnapshot ?? 'No task'}
+                  {session.entry_source === 'manual' ? (
+                    <span className="ml-2 text-xs font-normal text-ink-tertiary">Manual</span>
+                  ) : null}
+                </p>
+                <p className="flex min-w-0 items-center gap-2 text-ink-secondary max-tablet:col-span-3">
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: snapshot.categoryColorSnapshot ?? '#7f8ca8' }}
+                  />
+                  <span className="truncate" title={snapshot.categoryNameSnapshot ?? undefined}>
+                    {snapshot.categoryNameSnapshot ?? 'Uncategorized'}
+                  </span>
+                </p>
+                <p className="whitespace-nowrap tabular-nums text-ink-primary max-tablet:mt-1">
+                  <span className="mr-1 text-ink-tertiary tablet:hidden">Focus</span>
+                  {formatDuration(
+                    focusRange
+                      ? workSecondsInDateRange(session, focusRange.from, focusRange.to)
+                      : session.work_seconds
+                  )}
+                </p>
+                <p className="whitespace-nowrap tabular-nums text-ink-secondary max-tablet:col-span-2 max-tablet:mt-1">
+                  <span className="mr-1 text-ink-tertiary tablet:hidden">Break</span>
+                  {formatDuration(session.break_seconds)}
+                </p>
+                <p
+                  className={`line-clamp-2 break-words text-ink-secondary max-tablet:col-span-3 ${session.notes ? '' : 'max-tablet:hidden'}`}
+                  title={session.notes || undefined}
+                >
+                  {session.notes || '—'}
+                </p>
+                {onEdit || onDelete ? (
+                  <div className="justify-self-end max-tablet:col-start-3 max-tablet:row-start-1">
+                    <ActionMenu
+                      trigger={{
+                        'aria-label': 'Session actions',
+                        loading: deletingSessionId === session.id,
+                        size: 'icon',
+                        variant: 'ghost',
+                        children: <MoreHorizontal className="h-5 w-5" />,
+                      }}
+                    >
                       {onEdit ? (
                         <Button
                           className="w-full justify-start"
-                          onClick={() => {
-                            setOpenMenuId(null)
-                            onEdit(session)
-                          }}
-                          size="sm"
+                          onClick={() => onEdit(session)}
                           variant="ghost"
                         >
                           <Pencil className="h-4 w-4" /> Edit
@@ -162,24 +165,20 @@ export function SessionLog({
                       {onDelete ? (
                         <Button
                           className="w-full justify-start text-red-300 hover:text-red-200"
-                          onClick={() => {
-                            setOpenMenuId(null)
-                            onDelete(session)
-                          }}
-                          size="sm"
+                          onClick={() => onDelete(session)}
                           variant="ghost"
                         >
                           <Trash2 className="h-4 w-4" /> Delete
                         </Button>
                       ) : null}
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
+                    </ActionMenu>
+                  </div>
+                ) : null}
+              </div>
             </div>
-          </div>
-        )
-      })}
+          )
+        })}
+      </div>
 
       {totalPages > 1 ? (
         <div className="flex items-center justify-between pt-4">

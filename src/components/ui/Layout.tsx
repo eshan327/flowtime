@@ -7,6 +7,8 @@ import {
   CloudCheck,
   CloudOff,
   ChevronDown,
+  ChevronRight,
+  Plug,
   History,
   SquareCheck,
   LogIn,
@@ -55,7 +57,7 @@ function desktopNavClassName(isActive: boolean) {
     'flex items-center gap-4 rounded-[10px] px-5 py-3 text-[17px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-accent-primary/70',
     isActive
       ? 'bg-accent-primary/[0.16] font-medium text-ink-primary [&>svg]:text-accent-primary'
-      : 'text-ink-secondary hover:text-ink-primary hover:[&>svg]:text-accent-primary/80',
+      : 'text-ink-secondary hover:bg-surface-hover/40 hover:text-ink-primary hover:[&>svg]:text-accent-primary/80',
   ].join(' ')
 }
 
@@ -127,6 +129,9 @@ function UserAvatar({
 export function Layout({ children }: { children: ReactNode }) {
   const { user, timerReady, settingsSyncError } = useUser()
   const { pathname } = useLocation()
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
   const settingsPending = useTimerSettingsStore((state) => state.syncPending)
   useTimer(timerReady)
   const sessions = useTimerSessionPipeline({ userId: user?.id })
@@ -134,7 +139,6 @@ export function Layout({ children }: { children: ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null)
   const [isAccountOpen, setIsAccountOpen] = useState(false)
   const [profileMessage, setProfileMessage] = useState<string | null>(null)
-  const [accountAgeMonths, setAccountAgeMonths] = useState<number | null>(null)
   const [customAvatarUrl, setCustomAvatarUrl] = useState<string | null>(null)
   const [isOnline, setIsOnline] = useState(() => navigator.onLine)
   const pendingSyncCount = sessions.queuedSessionCount
@@ -186,11 +190,6 @@ export function Layout({ children }: { children: ReactNode }) {
   }, [avatarPath, avatarVersion])
 
   const openAccount = () => {
-    setAccountAgeMonths(
-      user?.created_at
-        ? Math.max(0, Math.floor((Date.now() - Date.parse(user.created_at)) / 2_629_746_000))
-        : null
-    )
     setProfileMessage(null)
     setIsAccountOpen(true)
   }
@@ -323,6 +322,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 </Button>
               ) : (
                 <button
+                  aria-label={`Open account for ${displayName}`}
                   className="flex w-full items-center gap-3 rounded-lg px-1 py-1 text-left transition-colors hover:bg-surface-hover/30 focus-visible:ring-2 focus-visible:ring-accent-primary/70"
                   onClick={openAccount}
                   type="button"
@@ -376,7 +376,9 @@ export function Layout({ children }: { children: ReactNode }) {
           ) : null}
 
           <main className="flex flex-1 px-4 py-6 md:px-8 md:py-10 xl:px-12">
-            <div className={`mx-auto w-full max-w-[1320px] ${pathname === '/' ? 'my-auto' : ''}`}>
+            <div
+              className={`mx-auto min-w-0 w-full max-w-[1180px] ${pathname === '/' ? 'my-auto' : ''}`}
+            >
               <TimerSessionContext.Provider value={sessions}>
                 {children}
               </TimerSessionContext.Provider>
@@ -434,28 +436,33 @@ export function Layout({ children }: { children: ReactNode }) {
         <dl className="mt-5 divide-y divide-surface-border-subtle border-y border-surface-border-subtle text-sm">
           <div className="flex items-center justify-between gap-4 py-3">
             <dt className="text-ink-tertiary">Email</dt>
-            <dd className="min-w-0 truncate text-ink-primary">{user?.email}</dd>
+            <dd className="min-w-0 break-all text-right text-ink-primary">{user?.email}</dd>
           </div>
-          <div className="flex items-center justify-between gap-4 py-3">
-            <dt className="text-ink-tertiary">Account age</dt>
-            <dd className="text-ink-primary">
-              {accountAgeMonths === null
-                ? 'Unknown'
-                : `${accountAgeMonths} ${accountAgeMonths === 1 ? 'month' : 'months'}`}
-            </dd>
-          </div>
+          {isAccountOpen && user?.created_at && (
+            <div className="flex items-center justify-between gap-4 py-3">
+              <dt className="text-ink-tertiary">Member since</dt>
+              <dd className="text-ink-primary">
+                {new Date(user.created_at).toLocaleDateString(undefined, {
+                  month: 'long',
+                  year: 'numeric',
+                })}
+              </dd>
+            </div>
+          )}
         </dl>
 
         <Link
           to="/connections"
           onClick={() => setIsAccountOpen(false)}
-          className="mt-5 block text-accent-primary underline"
+          className="mt-4 flex items-center gap-3 rounded-xl border border-surface-border-subtle px-4 py-3 text-sm font-medium transition-colors hover:bg-surface-hover/60"
         >
+          <Plug className="h-4 w-4 text-accent-primary" />
           Agent connections
+          <ChevronRight className="ml-auto h-4 w-4 text-ink-tertiary" />
         </Link>
 
         <Button
-          className="mt-5 w-full"
+          className="mt-4 w-full text-red-300 hover:text-red-200"
           disabled={isAuthPending}
           onClick={handleSignOut}
           variant="ghost"

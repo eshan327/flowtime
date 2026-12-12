@@ -3,6 +3,7 @@ import { registerHooks } from 'node:module'
 import test from 'node:test'
 
 const queries: any[] = []
+let rangeData: { by_day: unknown[]; by_hour: unknown[] } | undefined
 const calls: any[] = []
 const connection = { visible: true, online: true }
 Object.assign(globalThis, {
@@ -10,7 +11,8 @@ Object.assign(globalThis, {
     connection,
     query: (options: any) => {
       queries.push(options)
-      return { data: undefined, isLoading: true }
+      const data = options.queryKey[2] === 'heatmap' ? undefined : rangeData
+      return { data, isLoading: !data }
     },
     read: async (operation: string, input: unknown) => {
       calls.push({ operation, input })
@@ -88,4 +90,43 @@ test('summary polling is infrequent in front and registers no interval while hid
   connection.online = false
   assert.deepEqual(intervals(), [false, false, false])
   connection.online = true
+})
+
+test('sparse activity occupies calendar slots across DST and leap days', () => {
+  const anchor = new Date('2024-03-10T16:00:00Z')
+  const record = (date: string) => ({
+    date,
+    work_seconds: 1200,
+    by_category: [
+      { category_id: 'id', category_name: 'Reading', color: '#ff0000', work_seconds: 1200 },
+    ],
+  })
+  rangeData = {
+    by_day: [record('2024-03-12'), record('2024-03-16')],
+    by_hour: [record('2024-03-10T13')],
+  }
+  try {
+    const week = useStats('week', anchor).chartData
+    assert.deepEqual(
+      week.map((slot) => slot.totalSeconds),
+      [0, 0, 1200, 0, 0, 0, 1200]
+    )
+    assert.equal(week[0].date, '2024-03-10')
+    const hours = useStats('day', anchor).chartData
+    assert.equal(hours.length, 24)
+    assert.equal(hours[13].totalSeconds, 1200)
+    assert.equal(hours[12].totalSeconds, 0)
+    const leap = useStats('month', new Date('2024-02-15T12:00:00Z')).chartData
+    assert.equal(leap.length, 29)
+    assert.equal(leap[28].date, '2024-02-29')
+    const year = useStats('year', anchor).chartData
+    assert.equal(year.length, 12)
+    assert.equal(year[2].date, '2024-03-01')
+    assert.equal(year[2].totalSeconds, 2400)
+    assert.equal(year[2].byCategory[0].seconds, 2400)
+    assert.equal(year[1].totalSeconds, 0)
+  } finally {
+    rangeData = undefined
+    queries.length = 0
+  }
 })

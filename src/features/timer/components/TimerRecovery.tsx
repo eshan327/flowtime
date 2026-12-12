@@ -123,7 +123,7 @@ export function TimerRecovery() {
     }
   }
   return (
-    <div className="mt-4 w-full space-y-2 text-sm">
+    <div className="mt-4 w-full space-y-2 text-sm empty:hidden">
       {pending > 0 ? (
         <p role="status">
           {pending} timer {pending === 1 ? 'action' : 'actions'} saved on this device.{' '}

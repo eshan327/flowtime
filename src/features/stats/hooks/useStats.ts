@@ -1,12 +1,12 @@
 import { useMemo } from 'react'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useUser } from '@/context/UserContext'
 import { useTimerSettingsStore } from '@/features/timer/stores/timerSettingsStore'
 import { fetchFocusSummary, type FocusDay } from '@/lib/focusSummary'
 import { getRangeDatesForAnchor } from '@/lib/dateRange'
 import { queryKeys } from '@/lib/queryKeys'
 import { DEFAULT_NEUTRAL_COLOR } from '@/lib/colors'
-import { dateKeyInZone } from '@/lib/timezone'
+import { dateKeyInZone, shiftDateKey } from '@/lib/timezone'
 import type { TimeRange, DaySummary, HeatmapDay } from '@/types'
 import { usePollingInterval } from '@/hooks/usePollingInterval'
 
@@ -23,15 +23,39 @@ function days(rows: FocusDay[]): DaySummary[] {
   }))
 }
 
+function monthlyTotals(rows: DaySummary[], year: string): DaySummary[] {
+  const months = Array.from({ length: 12 }, (_, i) => ({
+    date: `${year}-${String(i + 1).padStart(2, '0')}-01`,
+    totalSeconds: 0,
+    categories: new Map<string | null, DaySummary['byCategory'][number]>(),
+  }))
+  for (const row of rows) {
+    const month = months[Number(row.date.slice(5, 7)) - 1]
+    if (!month || !row.date.startsWith(year)) continue
+    month.totalSeconds += row.totalSeconds
+    for (const category of row.byCategory) {
+      const existing = month.categories.get(category.categoryId)
+      if (existing) existing.seconds += category.seconds
+      else month.categories.set(category.categoryId, { ...category })
+    }
+  }
+  return months.map(({ date, totalSeconds, categories }) => ({
+    date,
+    totalSeconds,
+    byCategory: Array.from(categories.values()),
+  }))
+}
+
 export function useStats(range: TimeRange, anchorDate: Date) {
   const { user } = useUser()
   const userId = user?.id
   const timezone = useTimerSettingsStore((s) => s.timezone)
   const refetchInterval = usePollingInterval(60_000)
-  const { from, to } = useMemo(
+  const selectedWindow = useMemo(
     () => getRangeDatesForAnchor(range, anchorDate, timezone),
     [range, anchorDate, timezone]
   )
+  const { from, to } = selectedWindow
   const refresh = {
     enabled: !!userId,
     refetchOnWindowFocus: 'always',
@@ -44,7 +68,6 @@ export function useStats(range: TimeRange, anchorDate: Date) {
       ...queryKeys.sessionsStatsRange(userId, range, from.toISOString(), to.toISOString()),
       timezone,
     ],
-    placeholderData: keepPreviousData,
     refetchInterval,
     queryFn: () =>
       fetchFocusSummary({
@@ -85,8 +108,24 @@ export function useStats(range: TimeRange, anchorDate: Date) {
 
   const summary = query.data
   const rows = range === 'day' ? summary?.by_hour : summary?.by_day
-  const byDay = useMemo(() => days(rows ?? []), [rows])
+  const chartData = useMemo(() => {
+    if (!rows?.length) return []
+    // The RPC omits empty dates and groups hours by local clock label, including on DST days.
+    const start = dateKeyInZone(from, timezone)
+    const entries = days(rows)
+    if (range === 'year') return monthlyTotals(entries, start.slice(0, 4))
+    const recorded = new Map(
+      entries.map((day) => [day.date.slice(0, range === 'day' ? 13 : 10), day])
+    )
+    const count = range === 'day' ? 24 : Math.round((to.getTime() - from.getTime()) / 86_400_000)
+    return Array.from({ length: count }, (_, index) => {
+      const date =
+        range === 'day' ? `${start}T${String(index).padStart(2, '0')}` : shiftDateKey(start, index)
+      return recorded.get(date) ?? { date, totalSeconds: 0, byCategory: [] }
+    })
+  }, [rows, range, from, to, timezone])
   return {
+    selectedWindow,
     activityLoading: activity.isLoading,
     activityError: activity.error,
     isLoading: query.isLoading,
@@ -94,7 +133,7 @@ export function useStats(range: TimeRange, anchorDate: Date) {
     totalSessions: summary?.session_count ?? 0,
     totalWorkSeconds: summary?.work_seconds ?? 0,
     currentStreak: summary?.current_streak ?? 0,
-    byDay,
+    chartData,
     byCategory: (summary?.by_category_snapshot ?? []).map((c) => ({
       categoryId: c.category_id,
       categoryName: c.category_name ?? 'Uncategorized',

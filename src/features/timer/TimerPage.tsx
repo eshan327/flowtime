@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useContext, useMemo, useState } from 'react'
-import { CalendarDays, CloudUpload, Settings2, X } from 'lucide-react'
+import { CloudUpload, Settings2, X } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { Button } from '@/components/ui/Button'
 import { Spinner } from '@/components/ui/Spinner'
@@ -61,9 +61,9 @@ export function TimerPage() {
     : false
   const displayedTask = resolveTimerTask(timer, selectedTaskIsSelectable ? selectedTask : undefined)
   const selectedTaskColor = displayedTask?.color ?? DEFAULT_TASK_COLOR
-  const canStartWork = Boolean(selectedTask && selectedTaskIsSelectable)
+  const canStartWork = selectedTaskIsSelectable && !runawayDetected
 
-  const todaySummary = useTodaySummary()
+  const { data: today, isError: summaryError } = useTodaySummary()
 
   const selectableTasks = useMemo(
     () =>
@@ -100,11 +100,11 @@ export function TimerPage() {
   return (
     <section className="mx-auto flex w-full max-w-[800px] flex-col items-center">
       <div className="timer-panel w-full">
-        <div className="mx-auto flex w-full max-w-[648px] items-center gap-3">
+        <div className="mx-auto flex w-full max-w-[460px] items-center gap-2.5">
           <TaskSelector
+            canClear={phase !== 'working'}
             disabled={!timerReady || (focusModeLock && phase === 'working')}
             isLoading={tasksLoading}
-            label="Active task"
             onQuickAddTask={async (name) => {
               const createdTask = await addTask.mutateAsync({ name, categoryId: null })
               return createdTask.id
@@ -124,13 +124,13 @@ export function TimerPage() {
             aria-label="Timer settings"
             onFocus={() => void loadTimerSettings().catch(() => undefined)}
             onMouseEnter={() => void loadTimerSettings().catch(() => undefined)}
-            className="h-16 w-14 shrink-0 rounded-xl border border-ink-tertiary/60 bg-surface-panel/25 sm:w-16"
+            className="h-[52px] w-[52px] shrink-0 rounded-xl border border-surface-border bg-surface-panel/50"
             onClick={() => setIsSettingsOpen(true)}
             size="icon"
             title="Timer settings"
             variant="ghost"
           >
-            <Settings2 className="h-6 w-6" strokeWidth={1.75} />
+            <Settings2 className="h-5 w-5" strokeWidth={1.75} />
           </Button>
         </div>
 
@@ -155,7 +155,7 @@ export function TimerPage() {
           </p>
         ) : null}
 
-        <div className="timer-workspace mt-5 flex flex-col items-center">
+        <div className="timer-workspace mt-6 sm:mt-8 flex flex-col items-center">
           <TimerClock
             accentColor={selectedTaskColor}
             breakDivisor={phase === 'working' ? (runDivisor ?? breakDivisor) : breakDivisor}
@@ -164,32 +164,16 @@ export function TimerPage() {
             phase={phase}
           />
 
-          <div className="mt-5 flex w-full justify-center">
-            <fieldset disabled={!timerReady} className="flex w-full justify-center">
-              <TimerControls
-                canStartWork={canStartWork}
-                onSkipBreak={handleSkipBreak}
-                onStartWork={handleStartWork}
-                onStopWork={handleStopWork}
-                phase={phase}
-              />
-            </fieldset>
-          </div>
-
-          {shortcutsEnabled &&
-          timerReady &&
-          (canStartWork || phase === 'working' || phase === 'breaking') ? (
-            <p className="mt-4 hidden items-center gap-2.5 text-base text-ink-tertiary md:flex">
-              <kbd className="rounded-md border border-ink-tertiary/70 px-2.5 py-0.5 font-sans text-base text-ink-primary">
-                Space
-              </kbd>
-              {phase === 'working'
-                ? 'to take a break'
-                : phase === 'breaking'
-                  ? 'to skip break'
-                  : 'to start'}
-            </p>
-          ) : null}
+          <fieldset disabled={!timerReady} className="mt-6 flex w-full justify-center sm:mt-8">
+            <TimerControls
+              canStartWork={canStartWork}
+              onSkipBreak={handleSkipBreak}
+              onStartWork={handleStartWork}
+              onStopWork={handleStopWork}
+              phase={phase}
+              showShortcut={shortcutsEnabled && timerReady}
+            />
+          </fieldset>
 
           {commandError ? (
             <p role="alert" className="mt-3 text-sm text-red-300">
@@ -272,35 +256,27 @@ export function TimerPage() {
           ) : null}
         </div>
 
-        <div className="timer-summary mx-auto mt-7 flex min-h-12 w-full items-center justify-center divide-x divide-surface-border border-t border-surface-border pt-5 text-center text-sm text-ink-secondary sm:mt-8 sm:pt-6 sm:text-base lg:text-xl">
-          {todaySummary.isError ? (
-            <p className="col-span-3 text-red-300">Unable to load today's summary.</p>
-          ) : todaySummary.isPending && user && !todaySummary.isPaused ? (
-            <div className="col-span-3 flex items-center justify-center gap-2">
-              <Spinner />
-              <span>Loading today...</span>
-            </div>
-          ) : (
+        <p className="timer-summary mt-5 min-h-6 text-center text-sm leading-6 text-ink-tertiary sm:text-base">
+          {today && today.count > 0 ? (
             <>
-              <span className="flex items-center gap-2 px-4 font-medium text-ink-primary sm:px-5 lg:px-10">
-                <CalendarDays className="hidden h-5 w-5 sm:block" />
-                Today
-              </span>
-              <span className="flex flex-col items-center gap-x-1.5 px-4 sm:flex-row sm:px-5 lg:px-10">
-                <strong className="text-lg font-semibold tabular-nums text-ink-primary sm:text-xl lg:text-2xl">
-                  {todaySummary.data?.count ?? 0}
-                </strong>
-                {todaySummary.data?.count === 1 ? 'session' : 'sessions'}
-              </span>
-              <span className="flex flex-col items-center gap-x-1.5 px-4 sm:flex-row sm:px-5 lg:px-10">
-                <strong className="whitespace-nowrap text-lg font-semibold tabular-nums text-ink-primary sm:text-xl lg:text-2xl">
-                  {formatDuration(todaySummary.data?.totalWorkSeconds ?? 0)}
-                </strong>
-                focus
+              <span className="font-medium tabular-nums text-ink-secondary">
+                {today.totalWorkSeconds < 60
+                  ? `${today.totalWorkSeconds}s`
+                  : formatDuration(today.totalWorkSeconds)}
+              </span>{' '}
+              focused today{' '}
+              <span aria-hidden="true" className="mx-1.5">
+                ·
+              </span>{' '}
+              <span className="whitespace-nowrap">
+                <span className="font-medium tabular-nums text-ink-secondary">{today.count}</span>{' '}
+                {today.count === 1 ? 'session' : 'sessions'}
               </span>
             </>
-          )}
-        </div>
+          ) : summaryError ? (
+            'Couldn’t load today’s summary.'
+          ) : null}
+        </p>
       </div>
 
       {isSettingsOpen ? (

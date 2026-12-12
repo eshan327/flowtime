@@ -16,7 +16,7 @@ interface BreakdownChartProps {
 }
 
 export function BreakdownChart({ data }: BreakdownChartProps) {
-  if (data.length === 0) {
+  if (!data.some((item) => item.totalSeconds > 0)) {
     return <EmptyState icon={<BarChart3 className="h-5 w-5" />} title="No focus data yet" />
   }
 
@@ -35,13 +35,15 @@ export function BreakdownChart({ data }: BreakdownChartProps) {
               className="h-2.5 w-2.5 shrink-0 rounded-full"
               style={{ backgroundColor: item.color }}
             />
-            <span className="truncate text-sm text-ink-secondary">{item.name}</span>
+            <span className="truncate text-sm text-ink-secondary" title={item.name}>
+              {item.name}
+            </span>
           </div>
           <span className="text-xs tabular-nums text-ink-secondary">
             {formatDuration(item.totalSeconds)} ·{' '}
             {Math.round((item.totalSeconds / totalSeconds) * 100)}%
           </span>
-          <span className="col-span-2 h-2 overflow-hidden rounded-full bg-surface-hover/70">
+          <span className="col-span-2 h-1.5 overflow-hidden rounded-full bg-surface-hover/70">
             <span
               className="block h-full rounded-full"
               style={{
