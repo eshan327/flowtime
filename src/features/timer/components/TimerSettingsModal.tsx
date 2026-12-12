@@ -1,9 +1,14 @@
+import { useMemo } from 'react'
 import { useUser } from '@/context/UserContext'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { DONE_CHIME_OPTIONS, playDoneChime } from '@/lib/audio'
-import { sanitizeChimeId, useTimerSettingsStore } from '@/features/timer/stores/timerSettingsStore'
+import {
+  sanitizeBreakDivisor,
+  sanitizeChimeId,
+  useTimerSettingsStore,
+} from '@/features/timer/stores/timerSettingsStore'
 
 interface TimerSettingsModalProps {
   isOpen: boolean
@@ -50,19 +55,13 @@ export function TimerSettingsModal({ isOpen, onClose }: TimerSettingsModalProps)
   const setFocusModeLock = useTimerSettingsStore((state) => state.setFocusModeLock)
   const setShortcutsEnabled = useTimerSettingsStore((state) => state.setShortcutsEnabled)
   const resetSettings = useTimerSettingsStore((state) => state.resetSettings)
-  const commitBreakDivisorInput = (rawValue: string) => {
-    const trimmed = rawValue.trim()
-    if (!trimmed) {
-      return
-    }
-
-    const parsed = Number(trimmed)
-    if (!Number.isInteger(parsed)) {
-      return
-    }
-
-    setBreakDivisor(parsed)
-  }
+  const timeZones = useMemo(
+    () =>
+      [...new Set([timezone, 'UTC', ...Intl.supportedValuesOf('timeZone')])].map((zone) => (
+        <option key={zone}>{zone}</option>
+      )),
+    [timezone]
+  )
 
   const selectedChime =
     DONE_CHIME_OPTIONS.find((option) => option.id === sanitizeChimeId(chimeId)) ??
@@ -85,37 +84,39 @@ export function TimerSettingsModal({ isOpen, onClose }: TimerSettingsModalProps)
             Time zone
             <select
               aria-label="Time zone"
-              className="mt-2 w-full rounded-lg border border-surface-border bg-surface-panel p-2"
+              className="mt-2 h-10 w-full rounded-lg border border-surface-border bg-surface-panel px-3"
               value={timezone}
               onChange={(e) => setTimezone(e.target.value)}
             >
-              {[...new Set([timezone, 'UTC', ...Intl.supportedValuesOf('timeZone')])].map(
-                (zone) => (
-                  <option key={zone}>{zone}</option>
-                )
-              )}
+              {timeZones}
             </select>
           </label>
-          <p className="mb-3 text-xs text-ink-secondary">
-            Break divisor changes apply to the next continuous work period.
-          </p>
-          <div className="border-b border-surface-border-subtle pb-4">
+          <div className="flex items-center justify-between gap-4 border-b border-surface-border-subtle pb-4">
+            <label htmlFor="break-divisor" className="text-sm">
+              Work minutes per break minute
+              <span className="mt-1 block text-xs text-ink-tertiary">
+                Applies to your next focus session.
+              </span>
+            </label>
             <Input
-              containerClassName="max-w-48"
+              id="break-divisor"
+              containerClassName="w-20 shrink-0"
+              className="h-10 text-center tabular-nums"
               defaultValue={String(breakDivisor)}
-              label="Work minutes per break minute"
               inputMode="numeric"
               key={breakDivisor}
               onBlur={(event) => {
-                commitBreakDivisorInput(event.target.value)
+                const value = Number(event.currentTarget.value)
+                const next =
+                  Number.isInteger(value) && value > 0 ? sanitizeBreakDivisor(value) : breakDivisor
+                event.currentTarget.value = String(next)
+                if (next !== breakDivisor) setBreakDivisor(next)
               }}
               onKeyDown={(event) => {
                 if (event.key !== 'Enter') return
                 event.preventDefault()
-                commitBreakDivisorInput(event.currentTarget.value)
                 event.currentTarget.blur()
               }}
-              step={1}
               type="text"
             />
           </div>
@@ -140,16 +141,13 @@ export function TimerSettingsModal({ isOpen, onClose }: TimerSettingsModalProps)
             />
 
             <div className="py-4">
-              <label
-                className="block text-xs uppercase tracking-[0.1em] text-ink-tertiary"
-                htmlFor="chime-sound"
-              >
+              <label className="block text-sm" htmlFor="chime-sound">
                 Chime sound
               </label>
 
               <div className="mt-2 flex gap-2">
                 <select
-                  className="min-w-0 flex-1 rounded-lg border border-surface-border-subtle bg-surface-sidebar px-3 py-2 text-sm text-ink-primary outline-none transition-colors duration-150 focus:border-accent-primary focus:ring-2 focus:ring-accent-primary/15 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="h-10 min-w-0 flex-1 rounded-lg border border-surface-border bg-surface-panel px-3 py-2 text-sm text-ink-primary outline-none transition-colors duration-150 focus:border-accent-primary focus:ring-2 focus:ring-accent-primary/15 disabled:cursor-not-allowed disabled:opacity-50"
                   disabled={!chimeEnabled}
                   id="chime-sound"
                   onChange={(event) => setChimeId(sanitizeChimeId(event.target.value))}
@@ -167,7 +165,7 @@ export function TimerSettingsModal({ isOpen, onClose }: TimerSettingsModalProps)
                   onClick={() => {
                     playDoneChime(selectedChime.id)
                   }}
-                  size="sm"
+                  size="md"
                   variant="outlined"
                 >
                   Preview

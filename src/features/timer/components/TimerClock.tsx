@@ -1,8 +1,5 @@
-import { timerNow } from '@/features/timer/lib/serverClock'
-import { useEffect, useState } from 'react'
-import { DEFAULT_TASK_COLOR } from '@/features/tasks/constants'
+import { useClockSeconds } from '@/features/timer/hooks/useTimer'
 import { getBreakSeconds } from '@/features/timer/stores/timerSettingsStore'
-import { useTimerStore } from '@/features/timer/stores/timerStore'
 import type { TimerPhase } from '@/features/timer/stores/timerStore'
 import { formatClock } from '@/lib/formatting'
 
@@ -10,106 +7,84 @@ interface TimerClockProps {
   phase: TimerPhase
   breakDivisor: number
   breakTotal: number
-  breakEndAt: Date | null
-  accentColor?: string | null
+  accentColor: string
 }
 
-export function TimerClock({
-  phase,
-  breakDivisor,
-  breakTotal,
-  breakEndAt,
-  accentColor,
-}: TimerClockProps) {
-  const [now, setNow] = useState(timerNow)
-  const workSeconds = useTimerStore((state) => state.workSeconds)
+// Reuse the same SVG elements on each tick.
+const dialMarks = (
+  <g stroke="currentColor">
+    {Array.from({ length: 60 }, (_, i) => (
+      <path
+        key={i}
+        d={i % 5 === 0 ? 'M200 18v18' : 'M200 18v8'}
+        strokeWidth={i % 5 === 0 ? 2.5 : 1}
+        transform={`rotate(${i * 6} 200 200)`}
+      />
+    ))}
+  </g>
+)
 
-  useEffect(() => {
-    if (phase !== 'breaking') return
-    let interval: number | undefined
-    const updateClock = () => {
-      window.clearInterval(interval)
-      interval = undefined
-      if (document.visibilityState !== 'visible') return
-      setNow(timerNow())
-      interval = window.setInterval(() => setNow(timerNow()), 1000)
-    }
-    updateClock()
-    document.addEventListener('visibilitychange', updateClock)
-    return () => {
-      window.clearInterval(interval)
-      document.removeEventListener('visibilitychange', updateClock)
-    }
-  }, [phase])
-
-  const seconds =
-    phase === 'working'
-      ? workSeconds
-      : phase === 'breaking' && breakEndAt
-        ? Math.max(0, Math.ceil((breakEndAt.getTime() - now) / 1000))
-        : 0
-  const progress = phase === 'breaking' && breakTotal > 0 ? (breakTotal - seconds) / breakTotal : 0
-  const accent = accentColor ?? DEFAULT_TASK_COLOR
+export function TimerClock({ phase, breakDivisor, breakTotal, accentColor }: TimerClockProps) {
+  const seconds = useClockSeconds()
   const clock = formatClock(seconds)
-  const supportingValue =
-    phase === 'working'
-      ? formatClock(getBreakSeconds(workSeconds, breakDivisor))
-      : phase === 'breaking'
-        ? formatClock(breakTotal)
-        : null
+  const working = phase === 'working'
+  const breaking = phase === 'breaking'
+  const progress = breaking && breakTotal > 0 ? Math.max(0, 1 - seconds / breakTotal) : 0
+  const accent = working || breaking ? accentColor : 'rgb(var(--accent-primary))'
 
   return (
-    <div className="timer-dial relative mx-auto flex aspect-square w-full max-w-[32rem] [container-type:inline-size] [contain:paint] shrink-0 items-center justify-center rounded-full sm:w-[min(32rem,calc(100svh-20rem),100%)]">
-      <svg
-        aria-hidden="true"
-        className="absolute inset-0 h-full w-full -rotate-90"
-        focusable="false"
-        viewBox="0 0 100 100"
-      >
+    <div className="timer-dial relative mx-auto flex aspect-square shrink-0 items-center justify-center">
+      <svg aria-hidden="true" className="absolute inset-0 h-full w-full" viewBox="0 0 400 400">
         <circle
-          cx="50"
-          cy="50"
-          r="49"
-          fill="none"
-          stroke={phase === 'working' ? accent : 'rgb(var(--surface-border))'}
-          strokeOpacity={phase === 'working' ? 0.7 : 0.58}
-          strokeWidth="0.8"
+          cx="200"
+          cy="200"
+          r="192"
+          fill={accent}
+          fillOpacity="0.055"
+          stroke={breaking ? 'rgb(var(--surface-border))' : accent}
+          strokeWidth="2"
         />
-        {phase === 'breaking' ? (
+        {dialMarks}
+        {breaking ? (
           <circle
-            cx="50"
-            cy="50"
-            r="49"
+            cx="200"
+            cy="200"
+            r="192"
             fill="none"
             pathLength="1"
             stroke={accent}
-            strokeDasharray={`${Math.max(0, Math.min(1, progress))} 1`}
-            strokeWidth="0.8"
+            strokeDasharray={`${progress} 1`}
+            strokeWidth="3"
+            transform="rotate(-90 200 200)"
           />
         ) : null}
+        <circle
+          cx="200"
+          cy="8"
+          r="6.5"
+          fill={accent}
+          transform={`rotate(${360 * progress} 200 200)`}
+        />
       </svg>
-      <div className="relative z-[1] flex w-[78%] flex-col items-center">
-        <p
-          className={`whitespace-nowrap font-medium leading-none tabular-nums text-ink-primary ${clock.length > 5 ? 'text-[19cqw] tracking-[-0.055em]' : 'text-[27cqw] tracking-[-0.065em]'}`}
-        >
-          {clock}
-        </p>
-        {phase === 'working' || phase === 'breaking' ? (
-          <div className="mt-[5cqw]">
-            <p className="text-[clamp(11px,2.8cqw,15px)] font-medium uppercase tracking-[0.32em] text-accent-primary">
-              {phase === 'working' ? 'Focus' : 'Recover'}
-            </p>
-          </div>
-        ) : null}
-        {supportingValue ? (
-          <div className="mt-[6cqw] text-center">
-            <p className="text-[clamp(12px,3.2cqw,17px)] text-ink-tertiary">Break earned</p>
-            <p className="mt-1 text-[8cqw] font-semibold leading-tight tabular-nums text-accent-primary">
-              {supportingValue}
-            </p>
-          </div>
-        ) : null}
-      </div>
+      <p className="absolute bottom-[64%] pl-[0.36em] text-[clamp(11px,3.7cqw,17px)] font-semibold uppercase tracking-[0.36em] text-accent-primary">
+        {breaking ? 'Recover' : 'Focus'}
+      </p>
+      <p
+        role="timer"
+        className={`relative whitespace-nowrap font-extralight leading-none tabular-nums tracking-[-0.008em] ${clock.length > 5 ? 'text-[15.5cqw]' : 'text-[24cqw]'}`}
+      >
+        {clock}
+      </p>
+      {working || breaking ? (
+        <div className="absolute top-[65%] flex flex-col items-center gap-0.5 text-center">
+          <p className="text-[clamp(12px,3.5cqw,16px)] text-ink-secondary">
+            {working ? 'Break earned' : 'Total break'}
+          </p>
+          <p className="text-[6.5cqw] font-medium leading-tight tabular-nums text-accent-primary">
+            {formatClock(working ? getBreakSeconds(seconds, breakDivisor) : breakTotal)}
+          </p>
+        </div>
+      ) : null}
     </div>
   )
 }

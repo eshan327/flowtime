@@ -171,12 +171,12 @@ export function predictTimer(
   state.protocolVersion = 2
   return { state, segments }
 }
-const prefix = 'flowtime-command-v2:'
+export const timerJournalPrefix = (userId: string) => 'flowtime-command-v2:' + userId + ':'
 export function readTimerJournal(userId: string): TimerJournalEntry[] {
   const result: TimerJournalEntry[] = []
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i)
-    if (key?.startsWith(prefix + userId + ':')) {
+    if (key?.startsWith(timerJournalPrefix(userId))) {
       const entry: TimerJournalEntry = JSON.parse(localStorage.getItem(key)!)
       // Retry actions held by the retired browser clock check through normal server validation.
       if (
@@ -204,10 +204,10 @@ export function readTimerJournal(userId: string): TimerJournalEntry[] {
   return ordered
 }
 export function storeTimerCommand(entry: TimerJournalEntry) {
-  localStorage.setItem(prefix + entry.userId + ':' + entry.id, JSON.stringify(entry))
+  localStorage.setItem(timerJournalPrefix(entry.userId) + entry.id, JSON.stringify(entry))
 }
 export function removeTimerCommand(entry: TimerJournalEntry) {
-  localStorage.removeItem(prefix + entry.userId + ':' + entry.id)
+  localStorage.removeItem(timerJournalPrefix(entry.userId) + entry.id)
 }
 
 // User actions wait for polling and each other; repeated background refreshes share one job.

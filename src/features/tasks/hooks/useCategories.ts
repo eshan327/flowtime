@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useUser } from '@/context/UserContext'
 import { queryKeys } from '@/lib/queryKeys'
@@ -7,11 +8,12 @@ import { usePollingInterval } from '@/hooks/usePollingInterval'
 export function useCategories() {
   const { user } = useUser()
   const client = useQueryClient()
-  const refetchInterval = usePollingInterval(60_000)
+  const refetchInterval = usePollingInterval(120_000)
   const query = useQuery({
     queryKey: queryKeys.categories(user?.id),
     queryFn: () => readAllFlowtime<Category>('categories'),
     enabled: !!user,
+    staleTime: 60_000,
     refetchInterval,
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
@@ -59,9 +61,15 @@ export function useCategories() {
       mutate({ action: 'reorder', id, position: newPosition }).then(() => undefined),
     onSuccess: invalidate,
   })
+  const groups = useMemo(
+    () => ({
+      categories: (query.data ?? []).filter((c) => c.archived_at === null),
+      archivedCategories: (query.data ?? []).filter((c) => c.archived_at !== null),
+    }),
+    [query.data]
+  )
   return {
-    categories: (query.data ?? []).filter((c) => c.archived_at === null),
-    archivedCategories: (query.data ?? []).filter((c) => c.archived_at !== null),
+    ...groups,
     isLoading: query.isLoading,
     error: query.error,
     addCategory,

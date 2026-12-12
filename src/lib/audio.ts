@@ -156,7 +156,35 @@ export function playDoneChime(chimeId: ChimeOptionId = DEFAULT_DONE_CHIME_ID): v
     .catch(release)
 }
 
+// Avoid running a silent audio graph throughout a visible break. Arm immediately
+// when leaving the page so Safari can play the notes even if JS timers are paused.
+const CHIME_LEAD_MS = 3000
+
 export function scheduleDoneChime(deadline: Date, chimeId: ChimeOptionId) {
+  const delay = deadline.getTime() - Date.now() - CHIME_LEAD_MS
+  if (delay <= 0 || typeof document === 'undefined' || document.visibilityState !== 'visible')
+    return armDoneChime(deadline, chimeId)
+
+  let cancel: (() => void) | undefined
+  const stopWaiting = () => {
+    window.clearTimeout(timeout)
+    document.removeEventListener('visibilitychange', arm)
+    window.removeEventListener('pagehide', arm)
+  }
+  const arm = () => {
+    stopWaiting()
+    cancel = armDoneChime(deadline, chimeId)
+  }
+  const timeout = window.setTimeout(arm, delay)
+  document.addEventListener('visibilitychange', arm)
+  window.addEventListener('pagehide', arm)
+  return () => {
+    stopWaiting()
+    cancel?.()
+  }
+}
+
+function armDoneChime(deadline: Date, chimeId: ChimeOptionId) {
   if (deadline.getTime() <= Date.now()) return
   const ctx = getChimeAudioContext()
   if (!ctx) return

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useContext, useMemo, useState } from 'react'
-import { CloudUpload, Settings2, X } from 'lucide-react'
+import { CalendarDays, CloudUpload, Settings2, X } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { Button } from '@/components/ui/Button'
 import { Spinner } from '@/components/ui/Spinner'
@@ -12,7 +12,6 @@ import { useTodaySummary } from '@/features/timer/hooks/useTodaySummary'
 import { useTimerSettingsStore } from '@/features/timer/stores/timerSettingsStore'
 import { useTimerStore } from '@/features/timer/stores/timerStore'
 import { useTasks } from '@/features/tasks/hooks/useTasks'
-import { useCategories } from '@/features/tasks/hooks/useCategories'
 import { DEFAULT_TASK_COLOR } from '@/features/tasks/constants'
 import { useUser } from '@/context/UserContext'
 import { getErrorMessage } from '@/lib/errorMessages'
@@ -31,7 +30,6 @@ export function TimerPage() {
 
   const { user, authLoading, timerReady, timerSyncError } = useUser()
   const { activeTasks: tasks, addTask, isLoading: tasksLoading, error: tasksError } = useTasks()
-  const { categories, isLoading: categoriesLoading } = useCategories()
 
   const { breakDivisor, focusModeLock, shortcutsEnabled } = useTimerSettingsStore(
     useShallow((state) => ({
@@ -44,7 +42,6 @@ export function TimerPage() {
   const timer = useTimerStore(
     useShallow((state) => ({
       phase: state.phase,
-      breakEndAt: state.breakEndAt,
       breakTotal: state.breakTotal,
       selectedTaskId: state.selectedTaskId,
       selectedTaskName: state.selectedTaskName,
@@ -53,7 +50,7 @@ export function TimerPage() {
     }))
   )
 
-  const { phase, breakEndAt, breakTotal, selectedTaskId, runawayDetected } = timer
+  const { phase, breakTotal, selectedTaskId, runawayDetected } = timer
 
   const { saveSession, retryLastSessionSave, queuedSessionCount, lastSaveQueued, outboxError } =
     useContext(TimerSessionContext)!
@@ -101,13 +98,12 @@ export function TimerPage() {
   })
 
   return (
-    <section className="mx-auto flex w-full max-w-2xl flex-col items-center">
-      <div className="w-full">
-        <div className="mx-auto flex max-w-xl items-center gap-3">
+    <section className="mx-auto flex w-full max-w-[800px] flex-col items-center">
+      <div className="timer-panel w-full">
+        <div className="mx-auto flex w-full max-w-[648px] items-center gap-3">
           <TaskSelector
-            categories={categories}
             disabled={!timerReady || (focusModeLock && phase === 'working')}
-            isLoading={tasksLoading || categoriesLoading}
+            isLoading={tasksLoading}
             label="Active task"
             onQuickAddTask={async (name) => {
               const createdTask = await addTask.mutateAsync({ name, categoryId: null })
@@ -128,13 +124,13 @@ export function TimerPage() {
             aria-label="Timer settings"
             onFocus={() => void loadTimerSettings().catch(() => undefined)}
             onMouseEnter={() => void loadTimerSettings().catch(() => undefined)}
-            className="h-16 w-14 shrink-0 rounded-xl border border-surface-border bg-surface-panel/60 sm:w-16"
+            className="h-16 w-14 shrink-0 rounded-xl border border-ink-tertiary/60 bg-surface-panel/25 sm:w-16"
             onClick={() => setIsSettingsOpen(true)}
             size="icon"
             title="Timer settings"
             variant="ghost"
           >
-            <Settings2 className="h-5 w-5" />
+            <Settings2 className="h-6 w-6" strokeWidth={1.75} />
           </Button>
         </div>
 
@@ -143,7 +139,7 @@ export function TimerPage() {
             {!user && !authLoading
               ? 'Sign in from Account to sync your timer.'
               : timerSyncError
-                ? 'Unable to sync your timer. Reconnecting automatically; reload if this continues.'
+                ? 'Reconnecting to your timer. Reload if this continues.'
                 : 'Loading your timer...'}
             {timerSyncError ? (
               <Button size="sm" variant="ghost" onClick={() => window.location.reload()}>
@@ -159,10 +155,9 @@ export function TimerPage() {
           </p>
         ) : null}
 
-        <div className="mt-6 flex flex-col items-center">
+        <div className="timer-workspace mt-5 flex flex-col items-center">
           <TimerClock
             accentColor={selectedTaskColor}
-            breakEndAt={breakEndAt}
             breakDivisor={phase === 'working' ? (runDivisor ?? breakDivisor) : breakDivisor}
             breakTotal={breakTotal}
             key={phase}
@@ -184,8 +179,8 @@ export function TimerPage() {
           {shortcutsEnabled &&
           timerReady &&
           (canStartWork || phase === 'working' || phase === 'breaking') ? (
-            <p className="mt-3 hidden items-center gap-2 text-xs text-ink-tertiary sm:flex">
-              <kbd className="rounded border border-surface-border px-2 py-0.5 font-sans text-[11px]">
+            <p className="mt-4 hidden items-center gap-2.5 text-base text-ink-tertiary md:flex">
+              <kbd className="rounded-md border border-ink-tertiary/70 px-2.5 py-0.5 font-sans text-base text-ink-primary">
                 Space
               </kbd>
               {phase === 'working'
@@ -255,7 +250,7 @@ export function TimerPage() {
 
           {outboxError ? (
             <p className="mt-2 text-xs text-red-300" role="alert">
-              Offline storage is unavailable; keep this page open until the session saves.
+              Offline storage is unavailable. Keep this page open until the session saves.
             </p>
           ) : null}
 
@@ -277,28 +272,31 @@ export function TimerPage() {
           ) : null}
         </div>
 
-        <div className="mx-auto mt-7 grid min-h-5 w-full max-w-xl grid-cols-3 items-center divide-x divide-surface-border border-y border-surface-border py-4 text-center text-sm text-ink-secondary sm:mt-5 sm:py-4 [&>span]:px-3 sm:[&>span]:px-7">
+        <div className="timer-summary mx-auto mt-7 flex min-h-12 w-full items-center justify-center divide-x divide-surface-border border-t border-surface-border pt-5 text-center text-sm text-ink-secondary sm:mt-8 sm:pt-6 sm:text-base lg:text-xl">
           {todaySummary.isError ? (
             <p className="col-span-3 text-red-300">Unable to load today's summary.</p>
-          ) : todaySummary.isLoading ? (
+          ) : todaySummary.isPending && user && !todaySummary.isPaused ? (
             <div className="col-span-3 flex items-center justify-center gap-2">
               <Spinner />
               <span>Loading today...</span>
             </div>
           ) : (
             <>
-              <span className="text-left font-medium text-ink-primary">Today</span>
-              <span>
-                <span className="block text-xl font-medium tabular-nums tracking-tight text-ink-primary">
-                  {todaySummary.data?.count ?? 0}
-                </span>
-                <span className="mt-1 block text-xs text-ink-tertiary">sessions</span>
+              <span className="flex items-center gap-2 px-4 font-medium text-ink-primary sm:px-5 lg:px-10">
+                <CalendarDays className="hidden h-5 w-5 sm:block" />
+                Today
               </span>
-              <span>
-                <span className="block text-xl font-medium tabular-nums tracking-tight text-ink-primary">
+              <span className="flex flex-col items-center gap-x-1.5 px-4 sm:flex-row sm:px-5 lg:px-10">
+                <strong className="text-lg font-semibold tabular-nums text-ink-primary sm:text-xl lg:text-2xl">
+                  {todaySummary.data?.count ?? 0}
+                </strong>
+                {todaySummary.data?.count === 1 ? 'session' : 'sessions'}
+              </span>
+              <span className="flex flex-col items-center gap-x-1.5 px-4 sm:flex-row sm:px-5 lg:px-10">
+                <strong className="whitespace-nowrap text-lg font-semibold tabular-nums text-ink-primary sm:text-xl lg:text-2xl">
                   {formatDuration(todaySummary.data?.totalWorkSeconds ?? 0)}
-                </span>
-                <span className="mt-1 block text-xs text-ink-tertiary">focus</span>
+                </strong>
+                focus
               </span>
             </>
           )}

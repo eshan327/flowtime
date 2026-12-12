@@ -1,18 +1,59 @@
 import { timerNow, serverClock } from '@/features/timer/lib/serverClock'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { MAX_SESSION_SECONDS, useTimerStore } from '@/features/timer/stores/timerStore'
+import type { TimerState } from '@/features/timer/stores/timerStore'
 import { prepareChimeAudio, scheduleDoneChime } from '@/lib/audio'
 import { sendTimerCommand } from './useTimerSync'
 import { useTimerSettingsStore } from '@/features/timer/stores/timerSettingsStore'
 
-export function useTimer(enabled: boolean, showClock: boolean) {
+function timerDeadline(state: TimerState) {
+  if (state.phase === 'breaking') return state.breakEndAt?.getTime()
+  if (state.phase !== 'working' || !state.startedAt) return
+  const start = state.runStartedAt ? Date.parse(state.runStartedAt) : state.startedAt.getTime()
+  if (Number.isFinite(start)) return start + MAX_SESSION_SECONDS * 1000
+}
+
+// Keep the display clock in the dial. Ticking the persisted store also runs every
+// subscriber and serializes the session, even when localStorage writes are skipped.
+export function useClockSeconds() {
+  const deadline = useTimerStore(timerDeadline)
+  const working = useTimerStore((state) => state.phase === 'working')
+  const [secondsLeft, setSecondsLeft] = useState(() =>
+    deadline === undefined ? 0 : Math.ceil((deadline - timerNow()) / 1000)
+  )
+
+  useEffect(() => {
+    if (deadline === undefined) return
+    let timeout: number | undefined
+    const tick = () => {
+      window.clearTimeout(timeout)
+      if (document.visibilityState !== 'visible') return
+      // Align to the next displayed second, even after suspension or a slow frame.
+      const remaining = Math.ceil(deadline - timerNow())
+      setSecondsLeft(Math.ceil(remaining / 1000))
+      if (remaining > 0) timeout = window.setTimeout(tick, remaining % 1000 || 1000)
+    }
+    tick()
+    document.addEventListener('visibilitychange', tick)
+    window.addEventListener('pageshow', tick)
+    return () => {
+      window.clearTimeout(timeout)
+      document.removeEventListener('visibilitychange', tick)
+      window.removeEventListener('pageshow', tick)
+    }
+  }, [deadline])
+
+  if (deadline === undefined) return 0
+  const remaining = Math.max(0, secondsLeft)
+  return working ? Math.max(0, MAX_SESSION_SECONDS - remaining) : remaining
+}
+
+export function useTimer(enabled: boolean) {
   const chimeEnabled = useTimerSettingsStore((state) => state.chimeEnabled)
   const chimeId = useTimerSettingsStore((state) => state.chimeId)
   const phase = useTimerStore((state) => state.phase)
   const revision = useTimerStore((state) => state.syncRevision)
-  const startedAt = useTimerStore((state) => state.startedAt)
-  const breakEndAt = useTimerStore((state) => state.breakEndAt)
-  const setWorkSeconds = useTimerStore((state) => state.setWorkSeconds)
+  const deadline = useTimerStore(timerDeadline)
 
   useEffect(() => {
     if (!enabled || !chimeEnabled) return
@@ -26,67 +67,41 @@ export function useTimer(enabled: boolean, showClock: boolean) {
   }, [enabled, chimeEnabled])
 
   useEffect(() => {
-    if (!enabled || !chimeEnabled || phase !== 'breaking' || !breakEndAt) return
+    if (!enabled || !chimeEnabled || phase !== 'breaking' || deadline === undefined) return
     if (serverClock().uncertain) return
-    return scheduleDoneChime(new Date(Date.now() + breakEndAt.getTime() - timerNow()), chimeId)
-  }, [enabled, chimeEnabled, phase, breakEndAt, chimeId])
+    return scheduleDoneChime(new Date(Date.now() + deadline - timerNow()), chimeId)
+  }, [enabled, chimeEnabled, phase, deadline, chimeId])
 
+  // The six-hour cap and break expiry must still run without a visible dial.
   useEffect(() => {
-    if (!enabled || (phase !== 'working' && phase !== 'breaking')) return
-
-    const tick = () => {
-      if (phase === 'working' && startedAt) {
-        const elapsed = Math.floor(
-          (timerNow() - new Date(useTimerStore.getState().runStartedAt ?? startedAt).getTime()) /
-            1000
-        )
-
-        if (elapsed >= MAX_SESSION_SECONDS) {
-          void sendTimerCommand('stop_work', undefined, revision)
-          return
-        }
-
-        setWorkSeconds(Math.max(0, elapsed))
-      } else if (phase === 'breaking' && breakEndAt) {
-        const remaining = Math.ceil((breakEndAt.getTime() - timerNow()) / 1000)
-        if (remaining <= 0) {
-          void sendTimerCommand('finish_break', undefined, revision)
-        }
-      }
-    }
-
-    let interval: number | undefined
-    let deadlineTimeout: number | undefined
-    // Expiry and the six-hour cap must still run when there is no visible clock.
-    const deadline =
-      phase === 'working' && startedAt
-        ? new Date(useTimerStore.getState().runStartedAt ?? startedAt).getTime() +
-          MAX_SESSION_SECONDS * 1000
-        : breakEndAt?.getTime()
-    const updateClock = () => {
-      window.clearInterval(interval)
-      interval = undefined
-      tick()
-      if (phase === 'working' && showClock && document.visibilityState === 'visible')
-        interval = window.setInterval(tick, 1000)
-    }
+    if (!enabled || deadline === undefined) return
+    let timeout: number | undefined
+    let pending = false
+    let stopped = false
     const checkDeadline = () => {
-      tick()
-      if (deadline !== undefined && deadline > timerNow()) {
-        deadlineTimeout = window.setTimeout(checkDeadline, deadline - timerNow())
+      if (pending || stopped) return
+      window.clearTimeout(timeout)
+      const remaining = Math.ceil(deadline - timerNow())
+      if (remaining > 0) {
+        timeout = window.setTimeout(checkDeadline, remaining)
+        return
       }
+      pending = true
+      const action = phase === 'working' ? 'stop_work' : 'finish_break'
+      void sendTimerCommand(action, undefined, revision).then(() => {
+        pending = false
+        // The command's preflight read may have corrected the clock after sleep.
+        if (!stopped && timerNow() < deadline) checkDeadline()
+      })
     }
-    updateClock()
-    if (deadline !== undefined)
-      deadlineTimeout = window.setTimeout(checkDeadline, Math.max(0, deadline - timerNow()))
-    document.addEventListener('visibilitychange', updateClock)
-    window.addEventListener('pageshow', updateClock)
-
+    checkDeadline()
+    document.addEventListener('visibilitychange', checkDeadline)
+    window.addEventListener('pageshow', checkDeadline)
     return () => {
-      window.clearInterval(interval)
-      window.clearTimeout(deadlineTimeout)
-      document.removeEventListener('visibilitychange', updateClock)
-      window.removeEventListener('pageshow', updateClock)
+      stopped = true
+      window.clearTimeout(timeout)
+      document.removeEventListener('visibilitychange', checkDeadline)
+      window.removeEventListener('pageshow', checkDeadline)
     }
-  }, [enabled, showClock, phase, revision, startedAt, breakEndAt, setWorkSeconds])
+  }, [enabled, phase, revision, deadline])
 }

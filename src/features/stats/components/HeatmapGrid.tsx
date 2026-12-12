@@ -1,6 +1,6 @@
 import { useTimerSettingsStore } from '@/features/timer/stores/timerSettingsStore'
 import { dateKeyInZone } from '@/lib/timezone'
-import { useMemo, useState } from 'react'
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DEFAULT_NEUTRAL_COLOR, EMPTY_HEATMAP_COLOR } from '@/lib/colors'
 import { formatDuration } from '@/lib/formatting'
 import type { HeatmapDay } from '@/types'
@@ -44,31 +44,41 @@ function getHeatmapColor(day: HeatmapDay) {
   return day.dominantColor
 }
 
-export function HeatmapGrid({ data, selectedDate = null, onSelectDay }: HeatmapGridProps) {
+export const HeatmapGrid = memo(function HeatmapGrid({
+  data,
+  selectedDate = null,
+  onSelectDay,
+}: HeatmapGridProps) {
+  const scrollArea = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = scrollArea.current
+    if (el) el.scrollLeft = el.scrollWidth
+  }, [])
+
   const timezone = useTimerSettingsStore((s) => s.timezone)
   const [tooltip, setTooltip] = useState<HeatmapTooltipState | null>(null)
 
   const { weeks, monthRanges } = useMemo(() => {
     const map = new Map(data.map((entry) => [entry.date, entry]))
 
-    const today = new Date(dateKeyInZone(new Date(), timezone) + 'T00:00:00')
-    today.setHours(0, 0, 0, 0)
+    const today = new Date(dateKeyInZone(new Date(), timezone) + 'T00:00:00Z')
+    const month = new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' })
 
     const currentWeekStart = new Date(today)
-    const day = currentWeekStart.getDay()
-    currentWeekStart.setDate(currentWeekStart.getDate() - day)
+    const day = currentWeekStart.getUTCDay()
+    currentWeekStart.setUTCDate(currentWeekStart.getUTCDate() - day)
 
     const firstWeekStart = new Date(currentWeekStart)
-    firstWeekStart.setDate(firstWeekStart.getDate() - 51 * 7)
+    firstWeekStart.setUTCDate(firstWeekStart.getUTCDate() - 51 * 7)
 
     const nextWeeks: Array<Array<HeatmapCell>> = []
     const labels: Array<{ index: number; label: string }> = []
 
     for (let weekIndex = 0; weekIndex < 52; weekIndex += 1) {
       const weekStart = new Date(firstWeekStart)
-      weekStart.setDate(firstWeekStart.getDate() + weekIndex * 7)
+      weekStart.setUTCDate(firstWeekStart.getUTCDate() + weekIndex * 7)
 
-      const monthLabel = weekStart.toLocaleDateString('en-US', { month: 'short' })
+      const monthLabel = month.format(weekStart)
       if (weekIndex === 0 || labels[labels.length - 1]?.label !== monthLabel) {
         labels.push({ index: weekIndex, label: monthLabel })
       }
@@ -77,8 +87,8 @@ export function HeatmapGrid({ data, selectedDate = null, onSelectDay }: HeatmapG
 
       for (let dayIndex = 0; dayIndex < 7; dayIndex += 1) {
         const current = new Date(weekStart)
-        current.setDate(weekStart.getDate() + dayIndex)
-        const key = current.toLocaleDateString('en-CA')
+        current.setUTCDate(weekStart.getUTCDate() + dayIndex)
+        const key = current.toISOString().slice(0, 10)
         const fallback: HeatmapDay = {
           date: key,
           totalSeconds: 0,
@@ -122,28 +132,96 @@ export function HeatmapGrid({ data, selectedDate = null, onSelectDay }: HeatmapG
   }, [tooltip])
   const legendColor = data.find((day) => day.dominantColor)?.dominantColor ?? DEFAULT_NEUTRAL_COLOR
 
-  const setTooltipFromEvent = (
-    event: React.MouseEvent<HTMLElement> | React.FocusEvent<HTMLElement>,
-    day: HeatmapCell
-  ) => {
-    if (day.isFuture) return
+  // Keep the 52 weeks of buttons intact while only the floating tooltip moves.
+  const cells = useMemo(() => {
+    const setTooltipFromEvent = (
+      event: React.MouseEvent<HTMLElement> | React.FocusEvent<HTMLElement>,
+      day: HeatmapCell
+    ) => {
+      if (day.isFuture) return
 
-    const rect = event.currentTarget.getBoundingClientRect()
-    const x = rect.left + rect.width / 2
-    const y = rect.bottom
+      const rect = event.currentTarget.getBoundingClientRect()
+      const x = rect.left + rect.width / 2
+      const y = rect.bottom
 
-    setTooltip({
-      date: day.date,
-      totalSeconds: day.totalSeconds,
-      byCategory: day.byCategory,
-      x,
-      y,
-    })
-  }
+      setTooltip({
+        date: day.date,
+        totalSeconds: day.totalSeconds,
+        byCategory: day.byCategory,
+        x,
+        y,
+      })
+    }
+
+    const tabbableDate = selectedDate ?? weeks.at(-1)?.findLast((day) => !day.isFuture)?.date
+    return (
+      <div
+        className="grid gap-[2px]"
+        style={{ gridTemplateColumns: 'repeat(52, minmax(0, 1fr))' }}
+        onKeyDown={(event) => {
+          if (!(event.target instanceof HTMLButtonElement)) return
+          const offsets: Record<string, number> = {
+            ArrowLeft: -7,
+            ArrowRight: 7,
+            ArrowUp: -1,
+            ArrowDown: 1,
+          }
+          const offset = offsets[event.key]
+          if (!offset) return
+          event.preventDefault()
+          const next = Number(event.target.dataset.index) + offset
+          event.currentTarget.querySelector<HTMLButtonElement>(`[data-index="${next}"]`)?.focus()
+        }}
+      >
+        {weeks.map((week, weekIndex) => (
+          <div className="grid grid-rows-7 gap-[2px]" key={`week-${weekIndex}`}>
+            {week.map((day, dayIndex) => {
+              if (day.isFuture) {
+                return (
+                  <div
+                    className="aspect-square w-full rounded-[2px] bg-transparent"
+                    key={day.date}
+                  />
+                )
+              }
+
+              return (
+                <button
+                  aria-label={`${day.date}: ${formatDuration(day.totalSeconds)}`}
+                  aria-pressed={selectedDate === day.date}
+                  data-index={weekIndex * 7 + dayIndex}
+                  tabIndex={day.date === tabbableDate ? 0 : -1}
+                  className={`aspect-square w-full rounded-[2px] outline-none hover:ring-1 hover:ring-ink-primary focus-visible:ring-1 focus-visible:ring-accent-primary ${
+                    selectedDate === day.date
+                      ? 'ring-2 ring-accent-primary ring-offset-1 ring-offset-surface-panel'
+                      : ''
+                  }`}
+                  key={day.date}
+                  onBlur={() => setTooltip(null)}
+                  onClick={() => {
+                    onSelectDay?.(day)
+                  }}
+                  onFocus={(event) => setTooltipFromEvent(event, day)}
+                  onMouseEnter={(event) => setTooltipFromEvent(event, day)}
+                  onMouseLeave={() => setTooltip(null)}
+                  style={{ backgroundColor: getHeatmapColor(day) }}
+                  type="button"
+                />
+              )
+            })}
+          </div>
+        ))}
+      </div>
+    )
+  }, [weeks, selectedDate, onSelectDay])
 
   return (
     <div className="w-full">
-      <div className="-mx-1 min-w-0 overflow-x-auto px-1 pb-1">
+      <div
+        ref={scrollArea}
+        onScroll={() => setTooltip(null)}
+        className="-mx-1 min-w-0 overflow-x-auto px-1 pb-1"
+      >
         <div className="grid min-w-[42rem] grid-cols-[20px_1fr] gap-2">
           <div />
 
@@ -167,46 +245,7 @@ export function HeatmapGrid({ data, selectedDate = null, onSelectDay }: HeatmapG
             ))}
           </div>
 
-          <div
-            className="grid gap-[2px]"
-            style={{ gridTemplateColumns: 'repeat(52, minmax(0, 1fr))' }}
-          >
-            {weeks.map((week, weekIndex) => (
-              <div className="grid grid-rows-7 gap-[2px]" key={`week-${weekIndex}`}>
-                {week.map((day) => {
-                  if (day.isFuture) {
-                    return (
-                      <div
-                        className="aspect-square w-full rounded-[2px] bg-transparent"
-                        key={day.date}
-                      />
-                    )
-                  }
-
-                  return (
-                    <button
-                      aria-label={`${day.date}: ${formatDuration(day.totalSeconds)}`}
-                      className={`aspect-square w-full rounded-[2px] outline-none transition-transform hover:scale-105 focus-visible:ring-1 focus-visible:ring-accent-primary ${
-                        selectedDate === day.date
-                          ? 'ring-2 ring-accent-primary ring-offset-1 ring-offset-surface-panel'
-                          : ''
-                      }`}
-                      key={day.date}
-                      onBlur={() => setTooltip(null)}
-                      onClick={() => {
-                        onSelectDay?.(day)
-                      }}
-                      onFocus={(event) => setTooltipFromEvent(event, day)}
-                      onMouseEnter={(event) => setTooltipFromEvent(event, day)}
-                      onMouseLeave={() => setTooltip(null)}
-                      style={{ backgroundColor: getHeatmapColor(day) }}
-                      type="button"
-                    />
-                  )
-                })}
-              </div>
-            ))}
-          </div>
+          {cells}
         </div>
       </div>
 
@@ -249,4 +288,4 @@ export function HeatmapGrid({ data, selectedDate = null, onSelectDay }: HeatmapG
       ) : null}
     </div>
   )
-}
+})

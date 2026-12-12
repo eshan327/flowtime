@@ -10,7 +10,7 @@ Live app: https://flowtimeboard.vercel.app
 ## Project Status
 
 - Production app is deployed on Vercel.
-- Local quality gates: `pnpm lint` and `pnpm build`.
+- Run `pnpm verify` locally to reproduce the CI checks.
 - Data model now supports immutable historical attribution plus explicit session correction.
 
 ## Core Features
@@ -53,7 +53,7 @@ Live app: https://flowtimeboard.vercel.app
 - TanStack Query v5
 - Zustand
 - Supabase
-- Recharts + Lucide
+- Lucide
 - ESLint + Prettier + native Git hooks
 
 ## Architecture Conventions
@@ -70,6 +70,8 @@ Live app: https://flowtimeboard.vercel.app
 Flowtime includes a user-scoped MCP and JSON API foundation for ChatGPT and Muse, plus OAuth consent and revocation screens. The expanded integration adds transactional timer control, recoverable trash, history corrections, synced settings and compact ChatGPT controls. Expanded privileges require explicit approval for the existing connection in Agent connections. See [agent architecture, setup, and verification](docs/agent-connections.md).
 
 ## Local Development
+
+Use Node.js 26 and pnpm 12 to match CI.
 
 1. Install dependencies:
 
@@ -108,6 +110,8 @@ Optional fallback:
 - `pnpm lint` - lint source files
 - `pnpm format` - format source files
 - `pnpm format:check` - verify source formatting
+- `pnpm test` - run the Node test suite, including isolated PostgreSQL tests
+- `pnpm verify` - check formatting, lint, run tests, type-check and build
 - `pnpm build` - type-check and build for production
 - `pnpm preview` - preview production bundle locally
 - `pnpm update-types` - regenerate Supabase types in [src/types/supabase.ts](src/types/supabase.ts)
@@ -130,7 +134,11 @@ supabase db push
 pnpm update-types
 ```
 
-## Deployment Notes
+## CI and deployment
+
+[GitHub Actions](.github/workflows/ci.yml) runs `pnpm verify` on pull requests and pushes to `main`. It needs no deployment secrets or live database.
+
+Vercel handles previews and production through its Git integration. Its [build command](vercel.json) runs the same `pnpm verify` independently so a failed check stops deployment even on a direct push to `main`. Database migrations and Edge Function releases remain separate.
 
 - Vercel config for SPA rewrites is in [vercel.json](vercel.json).
 - Build output directory is `dist`.

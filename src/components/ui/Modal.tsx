@@ -30,7 +30,7 @@ export function Modal({ isOpen, onClose, title, children, className }: ModalProp
     <dialog
       aria-labelledby={titleId}
       className={cn(
-        'animate-modal-in m-auto max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-[6px] border border-surface-border bg-surface-panel p-5 text-ink-primary shadow-2xl backdrop:bg-black/65',
+        'animate-modal-in m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl border border-surface-border bg-surface-panel p-5 text-ink-primary shadow-2xl backdrop:bg-black/65',
         className
       )}
       onCancel={onClose}
@@ -48,7 +48,7 @@ export function Modal({ isOpen, onClose, title, children, className }: ModalProp
       ref={dialogRef}
     >
       <div className="mb-5 flex items-center justify-between gap-3">
-        <h2 className="text-lg font-medium text-ink-primary" id={titleId}>
+        <h2 className="text-xl font-semibold tracking-tight text-ink-primary" id={titleId}>
           {title}
         </h2>
         <button

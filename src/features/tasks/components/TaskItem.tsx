@@ -190,10 +190,8 @@ export function TaskItem({
       ) : null}
 
       <div
-        className={`bg-transparent transition-all duration-300 transform-gpu hover:bg-surface-hover/25 ${
-          isCompleting || isDeleting
-            ? 'max-h-0 -translate-x-2 overflow-hidden opacity-0'
-            : 'max-h-[1000px] translate-x-0 opacity-100'
+        className={`bg-transparent motion-safe:transition-opacity duration-200 hover:bg-surface-hover/25 ${
+          isCompleting || isDeleting ? 'pointer-events-none opacity-0' : 'opacity-100'
         }`}
         draggable
         onDragEnd={() => {
@@ -264,7 +262,7 @@ export function TaskItem({
 
           <Button
             aria-label={`Complete ${task.name}`}
-            className="h-5 w-5 rounded-full border-ink-tertiary/70 p-0 text-ink-secondary transition hover:border-accent-primary hover:text-accent-primary"
+            className="group h-5 w-5 shrink-0 rounded-full border-ink-tertiary/70 p-0 text-ink-secondary transition hover:border-accent-primary hover:text-accent-primary"
             onClick={() => {
               setIsCompleting(true)
               window.setTimeout(() => {
@@ -277,7 +275,7 @@ export function TaskItem({
             style={{ borderColor: accentColor }}
             variant="outlined"
           >
-            <Check className="h-3 w-3" />
+            <Check className="h-3 w-3 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" />
           </Button>
 
           <div className="min-w-0 flex-1">

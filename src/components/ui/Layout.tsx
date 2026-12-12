@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
 import type { ChangeEvent, ReactNode } from 'react'
 import {
-  ChartNoAxesColumnIncreasing,
+  ChartNoAxesColumn,
   Camera,
-  Clock3,
+  Timer,
   CloudCheck,
   CloudOff,
-  ChevronRight,
+  ChevronDown,
   History,
-  ListChecks,
+  SquareCheck,
   LogIn,
   LogOut,
 } from 'lucide-react'
@@ -23,22 +23,20 @@ import {
   TimerSessionContext,
   useTimerSessionPipeline,
 } from '@/features/timer/hooks/useTimerSessionPipeline'
-import { getQueuedSessionCount } from '@/features/sessions/lib/sessionOutbox'
 import { supabase } from '@/lib/supabaseClient'
-import { startVisiblePolling } from '@/lib/visiblePolling'
 
 const NAV_ITEMS = [
-  { to: '/', label: 'Timer', icon: Clock3, preload: () => import('@/features/timer/TimerPage') },
+  { to: '/', label: 'Timer', icon: Timer, preload: () => import('@/features/timer/TimerPage') },
   {
     to: '/tasks',
     label: 'Tasks',
-    icon: ListChecks,
+    icon: SquareCheck,
     preload: () => import('@/features/tasks/TasksPage'),
   },
   {
     to: '/stats',
     label: 'Insights',
-    icon: ChartNoAxesColumnIncreasing,
+    icon: ChartNoAxesColumn,
     preload: () => import('@/features/stats/StatsPage'),
   },
   {
@@ -54,9 +52,9 @@ const MAX_AVATAR_SIZE = 5 * 1024 * 1024
 
 function desktopNavClassName(isActive: boolean) {
   return [
-    'flex items-center gap-3 rounded-lg px-4 py-3 text-[14px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-accent-primary/70',
+    'flex items-center gap-4 rounded-[10px] px-5 py-3 text-[17px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-accent-primary/70',
     isActive
-      ? 'bg-accent-primary/10 font-medium text-ink-primary [&>svg]:text-accent-primary'
+      ? 'bg-accent-primary/[0.16] font-medium text-ink-primary [&>svg]:text-accent-primary'
       : 'text-ink-secondary hover:text-ink-primary hover:[&>svg]:text-accent-primary/80',
   ].join(' ')
 }
@@ -111,7 +109,7 @@ function UserAvatar({
 }) {
   return (
     <span
-      className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-hover font-medium text-ink-primary ${className}`}
+      className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-accent-primary font-semibold text-surface-page ${className}`}
     >
       {initials}
       {url ? (
@@ -130,7 +128,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const { user, timerReady, settingsSyncError } = useUser()
   const { pathname } = useLocation()
   const settingsPending = useTimerSettingsStore((state) => state.syncPending)
-  useTimer(timerReady, pathname === '/')
+  useTimer(timerReady)
   const sessions = useTimerSessionPipeline({ userId: user?.id })
   const [isAuthPending, setIsAuthPending] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
@@ -139,7 +137,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const [accountAgeMonths, setAccountAgeMonths] = useState<number | null>(null)
   const [customAvatarUrl, setCustomAvatarUrl] = useState<string | null>(null)
   const [isOnline, setIsOnline] = useState(() => navigator.onLine)
-  const [pendingSyncCount, setPendingSyncCount] = useState(0)
+  const pendingSyncCount = sessions.queuedSessionCount
   const isGuest = !user || user.is_anonymous
 
   const displayName = getUserDisplayName(
@@ -155,29 +153,14 @@ export function Layout({ children }: { children: ReactNode }) {
     user?.user_metadata?.picture
 
   useEffect(() => {
-    let active = true
-    const refresh = () => {
-      if (document.visibilityState !== 'visible') return
-      setIsOnline(navigator.onLine)
-      if (user?.id) {
-        void getQueuedSessionCount(user.id)
-          .then((count) => {
-            if (active) setPendingSyncCount(count)
-          })
-          .catch(() => undefined)
-      } else {
-        setPendingSyncCount(0)
-      }
-    }
-    const stopPolling = startVisiblePolling(refresh, 60_000)
-    if (navigator.onLine === false) refresh()
+    const refresh = () => setIsOnline(navigator.onLine)
+    window.addEventListener('online', refresh)
     window.addEventListener('offline', refresh)
     return () => {
-      active = false
-      stopPolling()
+      window.removeEventListener('online', refresh)
       window.removeEventListener('offline', refresh)
     }
-  }, [user?.id, sessions.queuedSessionCount])
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -281,15 +264,15 @@ export function Layout({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen text-ink-primary">
-      <div className="flex min-h-screen md:flex-row">
-        <aside className="hidden border-r border-surface-border bg-surface-sidebar/55 px-4 py-8 md:sticky md:top-0 md:flex md:h-screen md:w-[232px] md:shrink-0 md:flex-col md:self-start md:overflow-y-auto">
+    <div className="min-h-svh text-ink-primary">
+      <div className="flex min-h-svh md:flex-row">
+        <aside className="hidden border-r border-surface-border-subtle bg-surface-sidebar px-3 py-6 [@media(max-height:480px)]:py-2 md:sticky md:top-0 md:flex md:h-dvh md:w-[212px] lg:w-[256px] md:shrink-0 md:flex-col md:self-start md:overflow-y-auto">
           <div className="flex items-center gap-3 px-3 text-ink-primary">
             <FlowtimeMark className="h-9 w-9 text-accent-primary" />
-            <p className="text-[22px] font-semibold tracking-[-0.035em]">Flowtime</p>
+            <p className="text-[26px] font-semibold tracking-[-0.025em]">Flowtime</p>
           </div>
 
-          <nav className="mt-10 grid gap-1.5">
+          <nav className="mt-9 grid gap-1 [@media(max-height:480px)]:mt-2 [@media(max-height:480px)]:[&>a]:py-2">
             {NAV_ITEMS.map(({ to, label, icon: Icon, preload }) => (
               <NavLink
                 className={({ isActive }) => desktopNavClassName(isActive)}
@@ -298,7 +281,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 onMouseEnter={() => preloadRoute(preload)}
                 to={to}
               >
-                <Icon className="h-5 w-5" />
+                <Icon className="h-[22px] w-[22px]" strokeWidth={1.75} />
                 {label}
               </NavLink>
             ))}
@@ -306,11 +289,11 @@ export function Layout({ children }: { children: ReactNode }) {
 
           <div className="mt-auto">
             <div
-              className={`mb-5 flex items-center gap-2 px-3 text-xs ${!isOnline || settingsSyncError ? 'text-ink-tertiary' : pendingSyncCount > 0 || settingsPending ? 'text-accent-primary' : 'text-cyan-300'}`}
+              className={`mb-5 flex items-center gap-2.5 [@media(max-height:480px)]:mb-2 px-3 text-sm ${!isOnline || settingsSyncError ? 'text-ink-tertiary' : pendingSyncCount > 0 || settingsPending ? 'text-accent-primary' : 'text-ink-secondary [&>svg]:text-emerald-300'}`}
               role="status"
             >
               {isOnline && !settingsSyncError ? (
-                <CloudCheck className="h-4 w-4" />
+                <CloudCheck className="h-5 w-5" />
               ) : (
                 <CloudOff className="h-4 w-4" />
               )}
@@ -327,7 +310,7 @@ export function Layout({ children }: { children: ReactNode }) {
               </span>
             </div>
 
-            <div className="border-t border-surface-border-subtle pt-5">
+            <div className="mx-2 border-t border-surface-border pt-5 [@media(max-height:480px)]:pt-2">
               {isGuest ? (
                 <Button
                   className="w-full justify-start gap-3 px-2"
@@ -347,11 +330,9 @@ export function Layout({ children }: { children: ReactNode }) {
                   <UserAvatar className="h-10 w-10 text-sm" initials={initials} url={avatarUrl} />
 
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[15px] font-medium text-ink-primary">
-                      {displayName}
-                    </p>
+                    <p className="truncate text-base font-medium text-ink-primary">{displayName}</p>
                   </div>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-ink-tertiary" />
+                  <ChevronDown className="h-4 w-4 shrink-0 text-ink-tertiary" />
                 </button>
               )}
 
@@ -360,17 +341,12 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
         </aside>
 
-        <div className="flex min-h-screen min-w-0 flex-1 flex-col pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0">
+        <div className="flex min-h-svh min-w-0 flex-1 flex-col pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0">
           <header className="flex items-center justify-between border-b border-surface-border-subtle bg-surface-sidebar px-4 py-3 md:hidden">
             <div className="flex items-center gap-2">
               <FlowtimeMark className="h-7 w-7 text-accent-primary" />
               <div>
-                <p className="text-lg font-semibold tracking-wide text-ink-primary">Flowtime</p>
-                {!isGuest ? (
-                  <p className="mt-1 max-w-[200px] truncate text-xs text-ink-secondary">
-                    {displayName}
-                  </p>
-                ) : null}
+                <p className="text-lg font-semibold tracking-tight text-ink-primary">Flowtime</p>
               </div>
             </div>
 
@@ -399,8 +375,8 @@ export function Layout({ children }: { children: ReactNode }) {
             </p>
           ) : null}
 
-          <main className="flex-1 px-4 py-6 md:px-10 md:py-12 xl:px-12">
-            <div className="mx-auto w-full max-w-[1320px]">
+          <main className="flex flex-1 px-4 py-6 md:px-8 md:py-10 xl:px-12">
+            <div className={`mx-auto w-full max-w-[1320px] ${pathname === '/' ? 'my-auto' : ''}`}>
               <TimerSessionContext.Provider value={sessions}>
                 {children}
               </TimerSessionContext.Provider>
@@ -420,7 +396,7 @@ export function Layout({ children }: { children: ReactNode }) {
               onTouchStart={() => preloadRoute(preload)}
               to={to}
             >
-              <Icon className="h-5 w-5" />
+              <Icon className="h-[22px] w-[22px]" strokeWidth={1.75} />
               <span>{label}</span>
             </NavLink>
           ))}

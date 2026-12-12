@@ -3,11 +3,12 @@ import test from 'node:test'
 import { startVisiblePolling } from '../src/lib/visiblePolling.ts'
 
 test('polling stops while hidden or offline, refreshes on return, and cleans up its listeners', () => {
+  let expectedDelay = 15_000
   const intervals = new Map<number, () => void>()
   let id = 0
   const window = Object.assign(new EventTarget(), {
     setInterval: (callback: () => void, delay: number) => {
-      assert.equal(delay, 15_000)
+      assert.equal(delay, expectedDelay)
       intervals.set(++id, callback)
       return id
     },
@@ -18,7 +19,7 @@ test('polling stops while hidden or offline, refreshes on return, and cleans up 
   Object.assign(globalThis, { window, document })
   Object.defineProperty(globalThis, 'navigator', { value: navigator, configurable: true })
   let reads = 0
-  const stop = startVisiblePolling(() => reads++, 15_000)
+  const polling = startVisiblePolling(() => reads++, 15_000)
   assert.equal(reads, 1)
   assert.equal(intervals.size, 1)
   intervals.values().next().value!()
@@ -41,9 +42,15 @@ test('polling stops while hidden or offline, refreshes on return, and cleans up 
   assert.equal(reads, 4)
   assert.equal(intervals.size, 1)
   window.dispatchEvent(new Event('pageshow'))
-  assert.equal(reads, 5)
+  window.dispatchEvent(new Event('focus'))
+  assert.equal(reads, 4)
+  expectedDelay = 30_000
+  polling.setDelay(expectedDelay)
+  assert.equal(reads, 4)
   assert.equal(intervals.size, 1)
-  stop()
+  intervals.values().next().value!()
+  assert.equal(reads, 5)
+  polling.stop()
   assert.equal(intervals.size, 0)
   window.dispatchEvent(new Event('focus'))
   document.dispatchEvent(new Event('visibilitychange'))

@@ -9,6 +9,7 @@ import { DEFAULT_NEUTRAL_COLOR } from '@/lib/colors'
 import { dateKeyInZone } from '@/lib/timezone'
 import type { TimeRange, DaySummary, HeatmapDay } from '@/types'
 import { usePollingInterval } from '@/hooks/usePollingInterval'
+
 function days(rows: FocusDay[]): DaySummary[] {
   return rows.map((d) => ({
     date: d.date,
@@ -21,6 +22,7 @@ function days(rows: FocusDay[]): DaySummary[] {
     })),
   }))
 }
+
 export function useStats(range: TimeRange, anchorDate: Date) {
   const { user } = useUser()
   const userId = user?.id
@@ -30,36 +32,63 @@ export function useStats(range: TimeRange, anchorDate: Date) {
     () => getRangeDatesForAnchor(range, anchorDate, timezone),
     [range, anchorDate, timezone]
   )
-  const query = useQuery({
-    queryKey: queryKeys.sessionsStatsRange(userId, range, from.toISOString(), to.toISOString()),
+  const refresh = {
     enabled: !!userId,
-    placeholderData: keepPreviousData,
-    refetchInterval,
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
+  } as const
+
+  const query = useQuery({
+    ...refresh,
+    queryKey: [
+      ...queryKeys.sessionsStatsRange(userId, range, from.toISOString(), to.toISOString()),
+      timezone,
+    ],
+    placeholderData: keepPreviousData,
+    refetchInterval,
+    queryFn: () =>
+      fetchFocusSummary({
+        from: from.toISOString(),
+        to: to.toISOString(),
+        timezone,
+        period: range === 'day' ? 'day' : undefined,
+        anchor: range === 'day' ? dateKeyInZone(anchorDate, timezone) : undefined,
+      }),
+  })
+
+  // The activity grid always shows the past year, independent of the period being explored.
+  const activity = useQuery({
+    ...refresh,
+    queryKey: [...queryKeys.sessionsHeatmap(userId), timezone],
+    refetchInterval: refetchInterval && 5 * 60_000,
     queryFn: async () => {
       const yearAgo = new Date()
       yearAgo.setUTCFullYear(yearAgo.getUTCFullYear() - 1)
-      const [summary, heatmap] = await Promise.all([
-        fetchFocusSummary({
-          from: from.toISOString(),
-          to: to.toISOString(),
-          timezone,
-          period: range === 'day' ? 'day' : undefined,
-          anchor: range === 'day' ? dateKeyInZone(anchorDate, timezone) : undefined,
-        }),
-        fetchFocusSummary({ from: yearAgo.toISOString(), to: new Date().toISOString(), timezone }),
-      ])
-      return { summary, heatmap }
+      const { by_day } = await fetchFocusSummary({
+        from: yearAgo.toISOString(),
+        to: new Date().toISOString(),
+        timezone,
+      })
+      return by_day
     },
   })
-  const summary = query.data?.summary
-  const byDay = days(range === 'day' ? (summary?.by_hour ?? []) : (summary?.by_day ?? []))
-  const allDays: HeatmapDay[] = days(query.data?.heatmap.by_day ?? []).map((d) => ({
-    ...d,
-    dominantColor: d.byCategory.toSorted((a, b) => b.seconds - a.seconds)[0]?.color ?? null,
-  }))
+
+  const allDays = useMemo<HeatmapDay[]>(
+    () =>
+      days(activity.data ?? []).map((day) => ({
+        ...day,
+        // The summary RPC returns each day's categories in descending time order.
+        dominantColor: day.byCategory[0]?.color ?? null,
+      })),
+    [activity.data]
+  )
+
+  const summary = query.data
+  const rows = range === 'day' ? summary?.by_hour : summary?.by_day
+  const byDay = useMemo(() => days(rows ?? []), [rows])
   return {
+    activityLoading: activity.isLoading,
+    activityError: activity.error,
     isLoading: query.isLoading,
     error: query.error,
     totalSessions: summary?.session_count ?? 0,

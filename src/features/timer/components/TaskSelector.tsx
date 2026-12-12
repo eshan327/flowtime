@@ -9,7 +9,6 @@ import type { Category, TaskWithCategory } from '@/types'
 
 interface TaskSelectorProps {
   tasks: TaskWithCategory[]
-  categories: Category[]
   selectedTaskName?: string | null
   selectedTaskColor?: string | null
   selectedTaskId: string | null
@@ -44,7 +43,6 @@ function isTypingTarget(target: EventTarget | null) {
 
 export function TaskSelector({
   tasks,
-  categories,
   selectedTaskId,
   selectedTaskName,
   selectedTaskColor,
@@ -59,19 +57,23 @@ export function TaskSelector({
   const [isOpen, setIsOpen] = useState(false)
   const [quickAddValue, setQuickAddValue] = useState('')
   const [isQuickAdding, setIsQuickAdding] = useState(false)
+  const [quickAddError, setQuickAddError] = useState<string | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const listboxId = useId()
 
   const selectedTask = tasks.find((task) => task.id === selectedTaskId)
 
   const groupedTasks = useMemo<GroupedTasks[]>(() => {
+    if (!isOpen) return []
     const groups = new Map<string, GroupedTasks>()
+    const categories: Category[] = []
 
     for (const task of tasks) {
       const key = task.category_id ?? 'uncategorized'
       const label = task.categories?.name ?? 'Uncategorized'
 
       if (!groups.has(key)) {
+        if (task.categories) categories.push(task.categories)
         groups.set(key, { key, label, tasks: [] })
       }
 
@@ -84,7 +86,7 @@ export function TaskSelector({
     const uncategorized = groups.get('uncategorized')
 
     return uncategorized ? [...ordered, uncategorized] : ordered
-  }, [categories, tasks])
+  }, [isOpen, tasks])
 
   useEffect(() => {
     if (!isOpen) return
@@ -138,6 +140,7 @@ export function TaskSelector({
     const trimmed = quickAddValue.trim()
     if (!trimmed || isQuickAdding) return
 
+    setQuickAddError(null)
     setIsQuickAdding(true)
     try {
       const taskId = await Promise.resolve(onQuickAddTask(trimmed))
@@ -146,6 +149,8 @@ export function TaskSelector({
         setIsOpen(false)
       }
       setQuickAddValue('')
+    } catch {
+      setQuickAddError('Could not add this task. Try again.')
     } finally {
       setIsQuickAdding(false)
     }
@@ -157,12 +162,12 @@ export function TaskSelector({
   }
 
   return (
-    <div className="relative w-full" ref={containerRef}>
+    <div className="relative min-w-0 w-full" ref={containerRef}>
       <Button
         aria-controls={listboxId}
         aria-expanded={isOpen}
         aria-haspopup="listbox"
-        className={`${label ? 'h-16 px-4 sm:px-5' : 'h-11 px-3'} w-full justify-between rounded-xl border-surface-border bg-surface-panel/60 text-base hover:border-accent-primary/40 hover:bg-surface-panel`}
+        className={`${label ? 'h-16 px-4 sm:px-5' : 'h-11 px-3'} w-full justify-between rounded-xl border-ink-tertiary/60 bg-surface-panel/25 text-base hover:border-accent-primary/40 hover:bg-surface-panel`}
         disabled={disabled}
         onClick={() => setIsOpen((current) => !current)}
         onKeyDown={(event) => {
@@ -182,17 +187,17 @@ export function TaskSelector({
         ) : (
           <span className="min-w-0 text-left">
             {label ? (
-              <span className="block text-[11px] font-medium uppercase tracking-[0.08em] text-ink-tertiary">
+              <span className="block text-[10px] font-semibold uppercase sm:text-[11px] tracking-[0.22em] text-ink-secondary">
                 {label}
               </span>
             ) : null}
             <span
-              className={`block truncate ${label ? 'mt-1 text-lg font-medium tracking-[-0.025em] text-ink-primary sm:text-xl' : ''}`}
+              className={`block truncate ${label ? 'mt-0.5 text-base font-medium tracking-[-0.01em] text-ink-primary sm:text-xl lg:text-[22px]' : ''}`}
             >
               {selectedTaskId ? (
                 <span
                   aria-hidden="true"
-                  className="mr-2.5 inline-block h-2.5 w-2.5 rounded-full"
+                  className="mr-3 inline-block h-3 w-3 rounded-full"
                   style={{
                     backgroundColor:
                       selectedTask?.categories?.color ??
@@ -202,19 +207,21 @@ export function TaskSelector({
                   }}
                 />
               ) : null}
-              {selectedTask?.name ?? selectedTaskName ?? 'Select a task'}
+              {selectedTask?.name ?? selectedTaskName ?? 'Select or add a task'}
             </span>
           </span>
         )}
-        <ChevronDown className="h-4 w-4 text-ink-tertiary" />
+        <ChevronDown className="h-5 w-5 shrink-0" />
       </Button>
 
       {isOpen && !disabled ? (
-        <div className="absolute z-20 mt-2 max-h-80 w-full overflow-y-auto rounded-xl border border-surface-border bg-surface-panel p-1.5 shadow-xl">
+        <div className="absolute z-20 mt-2 max-h-[min(20rem,55svh)] w-full overflow-y-auto rounded-xl border border-surface-border bg-surface-panel p-1.5 shadow-xl">
           {onQuickAddTask ? (
             <div className="mb-2 flex items-center gap-2 border-b border-surface-border px-2 pb-2">
               <Input
-                className="h-8"
+                aria-label="Quick add task"
+                error={quickAddError ?? undefined}
+                className="h-10"
                 onChange={(event) => setQuickAddValue(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key !== 'Enter') return
@@ -241,7 +248,7 @@ export function TaskSelector({
           <div aria-label="Choose a task" id={listboxId} role="listbox">
             <Button
               aria-selected={selectedTaskId === null}
-              className={`flex w-full items-center justify-start gap-2 rounded-md px-3 py-2 text-left text-sm transition ${
+              className={`flex h-10 w-full items-center justify-start gap-2 rounded-md px-3 py-2 text-left text-sm transition ${
                 selectedTaskId === null
                   ? 'bg-surface-hover text-ink-primary'
                   : 'text-ink-secondary hover:bg-surface-hover hover:text-ink-primary'
@@ -267,7 +274,7 @@ export function TaskSelector({
                   return (
                     <Button
                       aria-selected={selectedTaskId === task.id}
-                      className={`flex w-full items-center justify-start gap-2 rounded-md px-3 py-2 text-left text-sm transition ${
+                      className={`flex h-10 w-full items-center justify-start gap-2 rounded-md px-3 py-2 text-left text-sm transition ${
                         selectedTaskId === task.id
                           ? 'bg-surface-hover text-ink-primary'
                           : 'text-ink-secondary hover:bg-surface-hover hover:text-ink-primary'

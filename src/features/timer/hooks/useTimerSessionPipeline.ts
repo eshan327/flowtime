@@ -1,6 +1,7 @@
 import { createContext, useCallback, useEffect, useState } from 'react'
 import { useSessionSave } from '@/features/sessions/hooks/useSessionSave'
 import {
+  getQueuedSessionCount,
   getQueuedSessions,
   queueSession,
   removeQueuedSession,
@@ -29,14 +30,9 @@ export function useTimerSessionPipeline({ userId }: UseTimerSessionPipelineOptio
   const [outboxError, setOutboxError] = useState<unknown>(null)
 
   const refreshQueuedSessionCount = useCallback(async () => {
-    if (!userId) {
-      setQueuedSessionCount(0)
-      return []
-    }
-
-    const queuedSessions = await getQueuedSessions(userId)
-    setQueuedSessionCount(queuedSessions.length)
-    return queuedSessions
+    const count = userId ? await getQueuedSessionCount(userId) : 0
+    setQueuedSessionCount(count)
+    if (count === 0) setLastSaveQueued(false)
   }, [userId])
 
   const saveTimerSession = useCallback(
@@ -73,7 +69,13 @@ export function useTimerSessionPipeline({ userId }: UseTimerSessionPipelineOptio
   )
 
   const flushQueuedSessions = useCallback(async () => {
-    const queuedSessions = await refreshQueuedSessionCount()
+    if (!userId) return false
+    const queuedSessions = await getQueuedSessions(userId)
+    setQueuedSessionCount(queuedSessions.length)
+    if (!queuedSessions.length) {
+      setLastSaveQueued(false)
+      return false
+    }
 
     for (const queuedSession of queuedSessions) {
       try {
@@ -85,19 +87,13 @@ export function useTimerSessionPipeline({ userId }: UseTimerSessionPipelineOptio
       }
     }
 
-    const remainingSessions = await refreshQueuedSessionCount()
-    if (remainingSessions.length === 0) {
-      setLastSaveQueued(false)
-    }
-  }, [mutateSession, refreshQueuedSessionCount])
+    await refreshQueuedSessionCount()
+    return true
+  }, [mutateSession, refreshQueuedSessionCount, userId])
 
   const retryLastSessionSave = useCallback(async () => {
     try {
-      const queuedSessions = await refreshQueuedSessionCount()
-      if (queuedSessions.length > 0) {
-        await flushQueuedSessions()
-        return
-      }
+      if (await flushQueuedSessions()) return
       if (!saveSession.isError || !saveSession.variables) return
       await mutateSession(saveSession.variables)
       setLastSaveQueued(false)
@@ -105,13 +101,7 @@ export function useTimerSessionPipeline({ userId }: UseTimerSessionPipelineOptio
       setLastSaveQueued(true)
       // The mutation retains the error so the retry control remains visible.
     }
-  }, [
-    flushQueuedSessions,
-    mutateSession,
-    refreshQueuedSessionCount,
-    saveSession.isError,
-    saveSession.variables,
-  ])
+  }, [flushQueuedSessions, mutateSession, saveSession.isError, saveSession.variables])
 
   useEffect(() => {
     if (!userId) return
@@ -120,19 +110,21 @@ export function useTimerSessionPipeline({ userId }: UseTimerSessionPipelineOptio
       void flushQueuedSessions().catch(setOutboxError)
     }
 
+    // Another tab may have drained the queue while this page was in the background.
+    const refreshOnReturn = () => {
+      if (document.visibilityState === 'visible')
+        void refreshQueuedSessionCount().catch(setOutboxError)
+    }
     const initialSyncTimeout = window.setTimeout(() => {
-      void refreshQueuedSessionCount()
-        .then((queuedSessions) => {
-          if (queuedSessions.length > 0 && navigator.onLine) {
-            void flushQueuedSessions().catch(setOutboxError)
-          }
-        })
-        .catch(setOutboxError)
+      if (navigator.onLine) handleOnline()
+      else void refreshQueuedSessionCount().catch(setOutboxError)
     }, 0)
 
+    document.addEventListener('visibilitychange', refreshOnReturn)
     window.addEventListener('online', handleOnline)
     return () => {
       window.clearTimeout(initialSyncTimeout)
+      document.removeEventListener('visibilitychange', refreshOnReturn)
       window.removeEventListener('online', handleOnline)
     }
   }, [flushQueuedSessions, refreshQueuedSessionCount, userId])

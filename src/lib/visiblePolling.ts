@@ -1,14 +1,22 @@
 export function startVisiblePolling(refresh: () => void, delay: number) {
   let interval: number | undefined
+  let lastRefresh = -Infinity
   const pause = () => {
     window.clearInterval(interval)
     interval = undefined
   }
-  const resume = () => {
-    pause()
-    if (document.visibilityState !== 'visible' || navigator.onLine === false) return
+  const poll = () => {
+    if (document.visibilityState !== 'visible' || navigator.onLine === false) return pause()
+    lastRefresh = performance.now()
     refresh()
-    interval = window.setInterval(refresh, delay)
+  }
+  const resume = () => {
+    // A single navigation can fire pageshow, visibilitychange and focus together.
+    if (document.visibilityState !== 'visible' || navigator.onLine === false) return pause()
+    if (interval !== undefined && performance.now() - lastRefresh < 1000) return
+    pause()
+    interval = window.setInterval(poll, delay)
+    poll()
   }
   document.addEventListener('visibilitychange', resume)
   window.addEventListener('pageshow', resume)
@@ -16,12 +24,21 @@ export function startVisiblePolling(refresh: () => void, delay: number) {
   window.addEventListener('online', resume)
   window.addEventListener('offline', pause)
   resume()
-  return () => {
-    pause()
-    document.removeEventListener('visibilitychange', resume)
-    window.removeEventListener('pageshow', resume)
-    window.removeEventListener('focus', resume)
-    window.removeEventListener('online', resume)
-    window.removeEventListener('offline', pause)
+  return {
+    setDelay(next: number) {
+      if (delay === next) return
+      delay = next
+      if (interval === undefined) return
+      pause()
+      interval = window.setInterval(poll, delay)
+    },
+    stop() {
+      pause()
+      document.removeEventListener('visibilitychange', resume)
+      window.removeEventListener('pageshow', resume)
+      window.removeEventListener('focus', resume)
+      window.removeEventListener('online', resume)
+      window.removeEventListener('offline', pause)
+    },
   }
 }

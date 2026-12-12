@@ -84,7 +84,7 @@ export function AddTaskForm({ label, onAdd, prominent = false }: AddTaskFormProp
         <Plus className={prominent ? 'h-5 w-5' : 'h-4 w-4'} />
         <span>{label}</span>
         {prominent ? (
-          <kbd className="ml-auto rounded border border-surface-border px-2 py-0.5 font-sans text-xs text-ink-tertiary">
+          <kbd className="ml-auto hidden rounded border md:inline border-surface-border px-2 py-0.5 font-sans text-xs text-ink-tertiary">
             N
           </kbd>
         ) : null}

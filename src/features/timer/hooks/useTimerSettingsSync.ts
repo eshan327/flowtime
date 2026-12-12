@@ -84,6 +84,7 @@ export function useTimerSettingsSync(userId: string | undefined) {
       },
       onStatus: (error) => {
         if (useTimerSettingsStore.getState().ownerUserId === userId) {
+          polling.setDelay(error ? 60_000 : 180_000)
           setStatus((previous) =>
             previous.userId === userId && previous.ready && previous.error === error
               ? previous
@@ -101,14 +102,11 @@ export function useTimerSettingsSync(userId: string | undefined) {
         return
       void controller.sync()
     })
-    const resume = () => {
-      if (document.visibilityState === 'visible') void controller.sync()
-    }
-    const stopPolling = startVisiblePolling(resume, 60_000)
+    const polling = startVisiblePolling(controller.sync, 180_000)
     return () => {
       controller.stop()
       unsubscribe()
-      stopPolling()
+      polling.stop()
     }
   }, [userId])
 

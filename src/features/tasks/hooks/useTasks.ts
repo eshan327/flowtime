@@ -16,13 +16,15 @@ export interface TaskUpdate {
   priority?: string | null
   reference_url?: string | null
 }
-export function useTasks() {
+export function useTasks(status: 'active' | 'all' = 'active') {
   const { user } = useUser()
   const client = useQueryClient()
-  const refetchInterval = usePollingInterval(30_000)
+  const refetchInterval = usePollingInterval(120_000)
+  const key = queryKeys.tasks(user?.id)
   const tasksQuery = useQuery({
-    queryKey: queryKeys.tasks(user?.id),
-    queryFn: () => readAllFlowtime<TaskWithCategory>('tasks', { status: 'all' }),
+    queryKey: status === 'active' ? key : [...key, 'all'],
+    staleTime: 60_000,
+    queryFn: () => readAllFlowtime<TaskWithCategory>('tasks', { status }),
     enabled: !!user,
     refetchInterval,
     refetchOnWindowFocus: 'always',
@@ -79,14 +81,21 @@ export function useTasks() {
       mutate({ action: 'reorder', id, position: newPosition }).then(() => undefined),
     onSuccess: invalidate,
   })
-  const allTasks = useMemo(() => tasksQuery.data ?? [], [tasksQuery.data])
+  const { activeTasks, completedTasks } = useMemo(() => {
+    const tasks = tasksQuery.data ?? []
+    if (status === 'active') return { activeTasks: tasks, completedTasks: [] }
+    return {
+      activeTasks: tasks.filter((t) => t.completed_at === null),
+      completedTasks: tasks
+        .filter((t) => t.completed_at !== null)
+        .sort((a, b) => b.completed_at!.localeCompare(a.completed_at!)),
+    }
+  }, [tasksQuery.data, status])
+
   return {
-    activeTasks: allTasks.filter((t) => t.completed_at === null),
-    completedTasks: allTasks
-      .filter((t) => t.completed_at !== null)
-      .sort((a, b) => b.completed_at!.localeCompare(a.completed_at!)),
+    activeTasks,
+    completedTasks,
     isLoading: tasksQuery.isLoading,
-    isFetching: tasksQuery.isFetching,
     error: tasksQuery.error,
     addTask,
     updateTask,

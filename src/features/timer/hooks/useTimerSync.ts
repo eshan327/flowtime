@@ -10,6 +10,7 @@ import {
   readTimerJournal,
   removeTimerCommand,
   storeTimerCommand,
+  timerJournalPrefix,
   type CommandState,
   type TimerAction,
   type TimerJournalEntry,
@@ -128,13 +129,21 @@ export function useTimerSync(userId: string | undefined) {
     if (!userId) return
     let stopped = false,
       ready = false
-    function updateStatus(error: unknown = null) {
+    function updateStatus(error: unknown = null, journal = readTimerJournal(userId!)) {
       if (stopped) return
-      const journal = readTimerJournal(userId!)
-      useTimerCommandStatus.setState({
-        pending: journal.filter((e) => !e.conflict).length,
-        conflicts: journal.filter((e) => !!e.conflict),
-      })
+      const conflicts = journal.filter((entry) => entry.conflict)
+      const pending = journal.length - conflicts.length
+      const previousStatus = useTimerCommandStatus.getState()
+      if (
+        pending !== previousStatus.pending ||
+        conflicts.length ||
+        previousStatus.conflicts.length
+      ) {
+        useTimerCommandStatus.setState({ pending, conflicts })
+      }
+      const { phase } = useTimerStore.getState()
+      const idle = phase === 'idle' || phase === 'done'
+      polling.setDelay(idle && !pending && !error ? 30_000 : 15_000)
       setStatus((previous) =>
         previous.userId === userId && previous.ready === ready && previous.error === error
           ? previous
@@ -155,7 +164,9 @@ export function useTimerSync(userId: string | undefined) {
             removeTimerCommand(entry)
             if (!readTimerJournal(userId!).some((e) => !e.conflict))
               applyServerTimer(timer, userId!)
-            void queryClient.invalidateQueries({ queryKey: queryKeys.sessions(userId) })
+            // Only a command leaving a work segment can add to session history.
+            if (entry.before.phase === 'working')
+              void queryClient.invalidateQueries({ queryKey: queryKeys.sessions(userId) })
           } catch (error) {
             if (stopped) return
             if (!isTimerConflict(error)) throw error
@@ -207,8 +218,8 @@ export function useTimerSync(userId: string | undefined) {
         const remaining = readTimerJournal(userId!)
         if (!remaining.some((e) => !e.conflict)) applyServerTimer(timer, userId!)
         ready = true
-        updateStatus()
-        useTimerCommandStatus.setState({ error: null })
+        updateStatus(null, remaining)
+        if (useTimerCommandStatus.getState().error) useTimerCommandStatus.setState({ error: null })
       } catch (error) {
         ready = ready || useTimerStore.getState().ownerUserId === userId
         try {
@@ -304,16 +315,17 @@ export function useTimerSync(userId: string | undefined) {
         }),
     }
     active = controller
-    const resume = () => {
-      if (document.visibilityState === 'visible') void sync()
+    const polling = startVisiblePolling(sync, 15_000)
+    const syncOtherTab = (event: StorageEvent) => {
+      if (document.visibilityState !== 'visible' || navigator.onLine === false) return
+      if (event.key === null || event.key.startsWith(timerJournalPrefix(userId))) void sync()
     }
-    const stopPolling = startVisiblePolling(resume, 15_000)
-    window.addEventListener('storage', resume)
+    window.addEventListener('storage', syncOtherTab)
     return () => {
       stopped = true
       if (active === controller) active = null
-      stopPolling()
-      window.removeEventListener('storage', resume)
+      polling.stop()
+      window.removeEventListener('storage', syncOtherTab)
     }
   }, [userId])
   return {

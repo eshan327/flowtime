@@ -4,6 +4,8 @@ import test from 'node:test'
 
 let queued = ['older', 'newer'].map((id) => ({ id, payload: { id } }))
 const calls: string[] = []
+const counts: number[] = []
+let effect: () => () => void
 let offline = true
 const mutation = {
   variables: queued[1].payload,
@@ -17,7 +19,15 @@ const mutation = {
 }
 Object.assign(globalThis, {
   __sessionMutation: mutation,
+  __effect: (callback: typeof effect) => {
+    effect = callback
+  },
+  __state: (value: unknown) => [
+    value,
+    value === 0 ? (count: number) => counts.push(count) : () => {},
+  ],
   __sessionOutbox: {
+    getQueuedSessionCount: async () => queued.length,
     getQueuedSessions: async () => [...queued],
     removeQueuedSession: async (id: string) => {
       queued = queued.filter((row) => row.id !== id)
@@ -27,11 +37,11 @@ Object.assign(globalThis, {
 })
 const mocks = {
   react:
-    'export const useCallback=fn=>fn;export const useState=value=>[value,()=>{}];export const useEffect=()=>{};export const createContext=()=>({})',
+    'export const useCallback=fn=>fn;export const useState=globalThis.__state;export const useEffect=globalThis.__effect;export const createContext=()=>({})',
   '@/features/sessions/hooks/useSessionSave':
     'export const useSessionSave=()=>globalThis.__sessionMutation',
   '@/features/sessions/lib/sessionOutbox':
-    'export const {getQueuedSessions,removeQueuedSession,queueSession}=globalThis.__sessionOutbox',
+    'export const {getQueuedSessionCount,getQueuedSessions,removeQueuedSession,queueSession}=globalThis.__sessionOutbox',
 }
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -66,4 +76,26 @@ test('an unqueued failed save remains retryable', async () => {
   await useTimerSessionPipeline({ userId: 'user' }).retryLastSessionSave()
   assert.equal(calls.at(-1), 'newer')
   assert.equal(mutation.isError, false)
+})
+
+test('returning to the tab refreshes the outbox count without a recurring database read', async () => {
+  const document = Object.assign(new EventTarget(), { visibilityState: 'hidden' })
+  const window = Object.assign(new EventTarget(), { setTimeout: () => 1, clearTimeout() {} })
+  Object.assign(globalThis, { document, window })
+  counts.length = 0
+  useTimerSessionPipeline({ userId: 'user' })
+  const cleanup = effect()
+  queued = [{ id: 'new', payload: { id: 'new' } }]
+  document.dispatchEvent(new Event('visibilitychange'))
+  await Promise.resolve()
+  assert.deepEqual(counts, [])
+  document.visibilityState = 'visible'
+  document.dispatchEvent(new Event('visibilitychange'))
+  await Promise.resolve()
+  assert.deepEqual(counts, [1])
+  cleanup()
+  queued = []
+  document.dispatchEvent(new Event('visibilitychange'))
+  await Promise.resolve()
+  assert.deepEqual(counts, [1])
 })

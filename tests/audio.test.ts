@@ -131,3 +131,42 @@ test('finishing one preview does not suspend another chime that is still playing
   notes.slice(3).forEach((note) => note.end())
   assert.equal(ctx.state, 'suspended')
 })
+
+test('visible breaks leave audio asleep until near expiry, but hide arms it ahead of suspension', (t) => {
+  let now = 1000
+  t.mock.method(Date, 'now', () => now)
+  const document = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+  const timers = new Map<number, () => void>()
+  const window = Object.assign(new EventTarget(), {
+    AudioContext: FakeAudioContext,
+    setTimeout: (callback: () => void, delay: number) => {
+      timers.set(delay, callback)
+      return delay
+    },
+    clearTimeout: (id: number) => timers.delete(id),
+  })
+  Object.defineProperty(globalThis, 'window', { value: window, configurable: true })
+  Object.assign(globalThis, { document })
+  const ctx = contexts.at(-1)!
+  const count = ctx.notes.length
+  const cancelled = scheduleDoneChime(new Date(61000), 'classic-rise')!
+  assert.equal(ctx.state, 'suspended')
+  assert.equal(ctx.notes.length, count)
+  cancelled()
+  assert.equal(timers.size, 0)
+  const cancel = scheduleDoneChime(new Date(61000), 'classic-rise')!
+  now = 58000
+  timers.get(57000)!()
+  assert.equal(ctx.notes.length, count + 3)
+  assert.equal(ctx.notes.at(-3)!.starts[0], 13)
+  cancel()
+  assert.equal(ctx.state, 'suspended')
+  const background = scheduleDoneChime(new Date(118000), 'gentle-bell')!
+  document.visibilityState = 'hidden'
+  document.dispatchEvent(new Event('visibilitychange'))
+  assert.equal(timers.size, 0)
+  assert.equal(ctx.notes.length, count + 5)
+  assert.equal(ctx.notes.at(-2)!.starts[0], 70)
+  background()
+  assert.equal(ctx.state, 'suspended')
+})

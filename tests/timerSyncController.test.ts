@@ -24,6 +24,7 @@ let settingsGate: Promise<void> | undefined
 let failure: unknown
 let status: any
 let reads = 0
+let pollingDelay = 0
 const commands: any[] = []
 const invalidations: unknown[] = []
 const taskId = crypto.randomUUID()
@@ -32,7 +33,10 @@ Object.assign(globalThis, {
   localStorage: storage,
   window: {
     localStorage: storage,
-    setInterval: () => 1,
+    setInterval: (_fn: () => void, delay: number) => {
+      pollingDelay = delay
+      return 1
+    },
     clearInterval() {},
     addEventListener() {},
     removeEventListener() {},
@@ -298,5 +302,27 @@ test('a stalled settings request reports an error and releases startup readiness
   } finally {
     cleanup()
     settingsGate = undefined
+  }
+})
+
+test('idle sync slows down and unchanged polls avoid notifying timer subscribers', async () => {
+  const cleanup = mount()
+  try {
+    await retryTimerCommands()
+    assert.equal(pollingDelay, 30_000)
+    const before = useTimerCommandStatus.getState()
+    await retryTimerCommands()
+    assert.equal(useTimerCommandStatus.getState(), before)
+    const count = invalidations.length
+    await sendTimerCommand('start_work')
+    assert.equal(pollingDelay, 15_000)
+    assert.equal(invalidations.length, count)
+    await sendTimerCommand('stop_work')
+    assert.equal(invalidations.length, count + 1)
+    await sendTimerCommand('skip_break')
+    assert.equal(pollingDelay, 30_000)
+    assert.equal(invalidations.length, count + 1)
+  } finally {
+    cleanup()
   }
 })

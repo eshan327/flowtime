@@ -6,9 +6,9 @@ import type { FocusSummary } from '@/lib/focusSummary'
 import { dateKeyInZone } from '@/lib/timezone'
 import { usePollingInterval } from '@/hooks/usePollingInterval'
 export function useTodaySummary() {
-  const { user } = useUser()
+  const { user, settingsReady, timerReady, timerSyncError } = useUser()
   const timezone = useTimerSettingsStore((s) => s.timezone)
-  const refetchInterval = usePollingInterval(60_000)
+  const refetchInterval = usePollingInterval(180_000)
   return useQuery({
     queryKey: [
       'sessions',
@@ -17,7 +17,8 @@ export function useTodaySummary() {
       dateKeyInZone(new Date(), timezone),
       timezone,
     ],
-    enabled: !!user,
+    // The first timer read can invalidate sessions and settings can change today's zone.
+    enabled: !!user && settingsReady && (timerReady || !!timerSyncError),
     refetchInterval,
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',

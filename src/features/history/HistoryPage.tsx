@@ -24,6 +24,7 @@ import { useTasks } from '@/features/tasks/hooks/useTasks'
 import { getRangeDatesForAnchor } from '@/lib/dateRange'
 import { workSecondsInDateRange } from '@/lib/sessionTime'
 import { getErrorMessage } from '@/lib/errorMessages'
+import { formatDuration } from '@/lib/formatting'
 import { snapshotSession } from '@/lib/sessionSnapshot'
 import type { SessionWithTask, TimeRange } from '@/types'
 
@@ -131,7 +132,7 @@ function ArchivedItemsSection<T extends { id: string }>({
   deleteConfirmation,
 }: ArchivedItemsSectionProps<T>) {
   return (
-    <section className="overflow-hidden border-y border-surface-border">
+    <section className="border-y border-surface-border">
       <Button
         aria-expanded={isExpanded}
         className="h-14 w-full justify-between rounded-none px-5 text-sm"
@@ -211,7 +212,7 @@ export function HistoryPage() {
     error: tasksError,
     updateTask,
     deleteTask,
-  } = useTasks()
+  } = useTasks('all')
   const { updateSession, softDeleteSession, restoreSession } = useSessionMutations()
   const sessionTasks = useMemo(
     () => [...activeTasks, ...completedTasks],
@@ -267,10 +268,15 @@ export function HistoryPage() {
       return values.some((value) => value?.toLocaleLowerCase().includes(search))
     })
   }, [sessionSearch, sessions])
-  const historyFocusSeconds = sessions.reduce(
-    (sum, session) =>
-      sum + workSecondsInDateRange(session, historyWindow?.from ?? null, historyWindow?.to ?? null),
-    0
+  const historyFocusSeconds = useMemo(
+    () =>
+      sessions.reduce(
+        (sum, session) =>
+          sum +
+          workSecondsInDateRange(session, historyWindow?.from ?? null, historyWindow?.to ?? null),
+        0
+      ),
+    [sessions, historyWindow]
   )
 
   const handleExport = async (format: SessionExportFormat) => {
@@ -367,7 +373,7 @@ export function HistoryPage() {
     <section className="space-y-7">
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-surface-border pb-5">
         <h1 className="text-4xl font-semibold tracking-[-0.045em]">History</h1>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button size="sm" onClick={() => setManualOpen(true)}>
             Add session
           </Button>
@@ -445,35 +451,35 @@ export function HistoryPage() {
       </section>
 
       <section className="grid grid-cols-3 divide-x divide-surface-border border-y border-surface-border">
-        <article className="min-w-0 px-3 py-4 sm:px-5">
-          <p className="text-[30px] font-medium leading-none tabular-nums tracking-tight">
+        <article className="min-w-0 px-2 py-4 sm:px-5">
+          <p className="text-xl font-medium leading-none tabular-nums tracking-tight sm:text-[30px]">
             {sessions.length}
           </p>
-          <p className="mt-3 text-xs font-medium uppercase tracking-[0.06em] text-ink-tertiary">
+          <p className="mt-3 text-[11px] font-medium uppercase tracking-[0.04em] sm:text-xs text-ink-tertiary">
             Sessions
           </p>
         </article>
 
-        <article className="min-w-0 px-3 py-4 sm:px-5">
-          <p className="text-[30px] font-medium leading-none tabular-nums tracking-tight">
-            {Math.round(historyFocusSeconds / 360) / 10}h
+        <article className="min-w-0 px-2 py-4 sm:px-5">
+          <p className="text-xl font-medium leading-none tabular-nums tracking-tight sm:text-[30px]">
+            {formatDuration(historyFocusSeconds)}
           </p>
-          <p className="mt-3 text-xs font-medium uppercase tracking-[0.06em] text-ink-tertiary">
+          <p className="mt-3 text-[11px] font-medium uppercase tracking-[0.04em] sm:text-xs text-ink-tertiary">
             Focus time
           </p>
         </article>
 
-        <article className="min-w-0 px-3 py-4 sm:px-5">
-          <p className="text-[30px] font-medium leading-none tabular-nums tracking-tight">
+        <article className="min-w-0 px-2 py-4 sm:px-5">
+          <p className="text-xl font-medium leading-none tabular-nums tracking-tight sm:text-[30px]">
             {filteredCompletedTasks.length}
           </p>
-          <p className="mt-3 text-xs font-medium uppercase tracking-[0.06em] text-ink-tertiary">
+          <p className="mt-3 text-[11px] font-medium uppercase tracking-[0.04em] sm:text-xs text-ink-tertiary">
             Tasks completed
           </p>
         </article>
       </section>
 
-      <section className="overflow-hidden border-y border-surface-border">
+      <section className="border-y border-surface-border">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-border px-5 py-4">
           <h2 className="text-lg font-medium text-ink-primary">Session log</h2>
           {sessionSearch.trim() ? (

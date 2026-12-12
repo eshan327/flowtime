@@ -34,7 +34,8 @@ const hooks = registerHooks({
         'export const useMemo = fn => fn(); export const useSyncExternalStore = (subscribe, getSnapshot) => getSnapshot()',
       '@tanstack/react-query':
         'export const useQuery = globalThis.statsTest.query; export const keepPreviousData = value => value; export const focusManager = {subscribe:()=>()=>{},isFocused:()=>globalThis.statsTest.connection.visible}; export const onlineManager = {subscribe:()=>()=>{},isOnline:()=>globalThis.statsTest.connection.online}',
-      '@/context/UserContext': 'export const useUser = () => ({ user: { id: "owner" } })',
+      '@/context/UserContext':
+        'export const useUser = () => ({ user: { id: "owner" }, settingsReady: true, timerReady: true, timerSyncError: null })',
       '@/features/timer/stores/timerSettingsStore':
         'export const useTimerSettingsStore = fn => fn({timezone:"America/New_York"})',
       '@/lib/flowtimeApi': 'export const readFlowtime = globalThis.statsTest.read',
@@ -57,7 +58,14 @@ hooks.deregister()
 
 test('Insights loads only summaries and timer totals request just one page', async () => {
   useStats('week', new Date('2026-11-06T12:00:00Z'))
-  await queries.pop().queryFn()
+  const [range, activity] = queries.splice(0)
+  await range.queryFn()
+  assert.deepEqual(await activity.queryFn(), [])
+  useStats('month', new Date('2026-10-06T12:00:00Z'))
+  const [otherRange, otherActivity] = queries.splice(0)
+  assert.notDeepEqual(otherRange.queryKey, range.queryKey)
+  assert.deepEqual(otherActivity.queryKey, activity.queryKey)
+  assert.deepEqual(activity.queryKey, ['sessions', 'owner', 'heatmap', 'America/New_York'])
   assert.equal(calls.length, 2)
   assert.ok(calls.every((call) => call.operation === 'summary'))
   calls.length = 0
@@ -68,16 +76,16 @@ test('Insights loads only summaries and timer totals request just one page', asy
 })
 
 test('summary polling is infrequent in front and registers no interval while hidden or offline', () => {
-  for (const hook of [() => useStats('week', new Date()), useTodaySummary]) {
-    hook()
-    assert.equal(queries.pop().refetchInterval, 60_000)
-    connection.visible = false
-    hook()
-    assert.equal(queries.pop().refetchInterval, false)
-    connection.visible = true
-    connection.online = false
-    hook()
-    assert.equal(queries.pop().refetchInterval, false)
-    connection.online = true
+  const intervals = () => {
+    useStats('week', new Date())
+    useTodaySummary()
+    return queries.splice(0).map((query) => query.refetchInterval)
   }
+  assert.deepEqual(intervals(), [60_000, 300_000, 180_000])
+  connection.visible = false
+  assert.deepEqual(intervals(), [false, false, false])
+  connection.visible = true
+  connection.online = false
+  assert.deepEqual(intervals(), [false, false, false])
+  connection.online = true
 })

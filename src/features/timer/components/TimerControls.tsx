@@ -1,5 +1,5 @@
 import type { TimerPhase } from '@/features/timer/stores/timerStore'
-import { Coffee } from 'lucide-react'
+import { Coffee, Play, SkipForward } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 
 interface TimerControlsProps {
@@ -19,7 +19,11 @@ export function TimerControls({
 }: TimerControlsProps) {
   if (phase === 'working') {
     return (
-      <Button className="h-14 w-full max-w-sm text-lg" onClick={onStopWork} variant="filled">
+      <Button
+        className="h-14 w-full max-w-[408px] gap-3 rounded-[14px] text-lg font-semibold lg:text-xl"
+        onClick={onStopWork}
+        variant="filled"
+      >
         <Coffee className="h-5 w-5" />
         Done, take a break
       </Button>
@@ -28,7 +32,12 @@ export function TimerControls({
 
   if (phase === 'breaking') {
     return (
-      <Button className="h-14 w-full max-w-sm text-lg" onClick={onSkipBreak} variant="ghost">
+      <Button
+        className="h-14 w-full max-w-[408px] gap-3 rounded-[14px] text-lg font-semibold lg:text-xl"
+        onClick={onSkipBreak}
+        variant="outlined"
+      >
+        <SkipForward className="h-5 w-5" />
         Skip break
       </Button>
     )
@@ -36,11 +45,12 @@ export function TimerControls({
 
   return (
     <Button
-      className="h-14 w-full max-w-sm text-lg"
+      className="h-14 w-full max-w-[408px] gap-3 rounded-[14px] text-lg font-semibold lg:text-xl"
       disabled={!canStartWork}
       onClick={onStartWork}
       variant={canStartWork ? 'filled' : 'outlined'}
     >
+      <Play className="h-5 w-5" fill="currentColor" />
       Start working
     </Button>
   )

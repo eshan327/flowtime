@@ -1,3 +1,5 @@
+import { ChevronRight } from 'lucide-react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useUser } from '@/context/UserContext'
 import { Button } from '@/components/ui/Button'
@@ -6,6 +8,21 @@ import { queryKeys } from '@/lib/queryKeys'
 import type { Category, TaskWithCategory, Session } from '@/types'
 import { usePollingInterval } from '@/hooks/usePollingInterval'
 export function Trash() {
+  const [open, setOpen] = useState(false)
+  return (
+    <details
+      className="group w-full border-y border-surface-border"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary className="flex h-14 cursor-pointer list-none items-center justify-between px-5 text-sm font-medium text-ink-secondary hover:bg-surface-hover/55 [&::-webkit-details-marker]:hidden">
+        Trash <ChevronRight className="h-4 w-4 group-open:rotate-90" />
+      </summary>
+      {open ? <TrashContents /> : null}
+    </details>
+  )
+}
+
+function TrashContents() {
   const { user } = useUser()
   const client = useQueryClient()
   const refetchInterval = usePollingInterval(60_000)
@@ -20,6 +37,7 @@ export function Trash() {
       return { categories, tasks, sessions }
     },
     enabled: !!user,
+    gcTime: 0,
     refetchInterval,
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
@@ -41,8 +59,7 @@ export function Trash() {
     onSuccess: invalidateTrash,
   })
   return (
-    <details className="w-full border-y border-surface-border p-4">
-      <summary className="cursor-pointer font-medium">Trash</summary>
+    <div className="border-t border-surface-border-subtle px-5 py-4">
       {query.data &&
       (query.data.categories.length > 0 ||
         query.data.tasks.length > 0 ||
@@ -122,6 +139,6 @@ export function Trash() {
       !query.data.sessions.length ? (
         <p className="text-sm text-ink-secondary">Trash is empty.</p>
       ) : null}
-    </details>
+    </div>
   )
 }

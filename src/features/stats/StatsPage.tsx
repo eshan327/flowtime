@@ -5,11 +5,12 @@ import { queryKeys } from '@/lib/queryKeys'
 import { useTimerSettingsStore } from '@/features/timer/stores/timerSettingsStore'
 import { calendarRange, midnightInZone } from '@/lib/timezone'
 import { workSecondsInDateRange } from '@/lib/sessionTime'
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { BarChart3, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Spinner } from '@/components/ui/Spinner'
+import { DailyBarChart } from '@/features/stats/components/DailyBarChart'
 import { BreakdownChart } from '@/features/stats/components/BreakdownChart'
 import { HeatmapGrid } from '@/features/stats/components/HeatmapGrid'
 import { SessionLog } from '@/features/sessions/components/SessionLog'
@@ -18,13 +19,7 @@ import { useStats } from '@/features/stats/hooks/useStats'
 import { formatDuration } from '@/lib/formatting'
 import { formatRangeWindow, getRangeDatesForAnchor, shiftRangeAnchor } from '@/lib/dateRange'
 import { getErrorMessage } from '@/lib/errorMessages'
-import type { TimeRange } from '@/types'
-
-const DailyBarChart = lazy(() =>
-  import('@/features/stats/components/DailyBarChart').then((mod) => ({
-    default: mod.DailyBarChart,
-  }))
-)
+import type { HeatmapDay, TimeRange } from '@/types'
 
 function getNavigationFloor() {
   const floor = new Date()
@@ -39,6 +34,10 @@ export function StatsPage() {
   const [range, setRange] = useState<TimeRange>('week')
   const [anchorDate, setAnchorDate] = useState<Date>(() => new Date())
   const [selectedHeatmapDate, setSelectedHeatmapDate] = useState<string | null>(null)
+
+  const selectHeatmapDay = useCallback((day: HeatmapDay) => {
+    setSelectedHeatmapDate((current) => (current === day.date ? null : day.date))
+  }, [])
 
   const stats = useStats(range, anchorDate)
 
@@ -118,7 +117,7 @@ export function StatsPage() {
       <div className="flex items-center gap-2">
         <select
           aria-label="Focus time range"
-          className="h-10 rounded-[4px] border border-surface-border bg-transparent px-3 text-sm text-ink-primary outline-none transition-colors focus:border-accent-primary focus:ring-2 focus:ring-accent-primary/15"
+          className="h-10 rounded-[10px] border border-surface-border bg-transparent px-3 text-sm text-ink-primary outline-none transition-colors focus:border-accent-primary focus:ring-2 focus:ring-accent-primary/15"
           onChange={(event) => setRange(event.target.value as TimeRange)}
           value={range}
         >
@@ -198,15 +197,7 @@ export function StatsPage() {
         <h2 className="mb-3 text-lg font-medium text-ink-primary">Focus time</h2>
 
         {hasRangeData ? (
-          <Suspense
-            fallback={
-              <div className="flex h-[282px] items-center justify-center border-y border-surface-border">
-                <Spinner />
-              </div>
-            }
-          >
-            <DailyBarChart data={stats.byDay} range={range} />
-          </Suspense>
+          <DailyBarChart data={stats.byDay} range={range} />
         ) : (
           <div className="border-y border-surface-border">
             <EmptyState
@@ -221,13 +212,19 @@ export function StatsPage() {
       <section>
         <h2 className="mb-3 text-lg font-medium text-ink-primary">Activity</h2>
         <div className="border-y border-surface-border py-4">
-          <HeatmapGrid
-            data={stats.allDays}
-            onSelectDay={(day) => {
-              setSelectedHeatmapDate((current) => (current === day.date ? null : day.date))
-            }}
-            selectedDate={selectedHeatmapDate}
-          />
+          {stats.activityLoading ? (
+            <Spinner />
+          ) : stats.activityError ? (
+            <p role="alert" className="text-sm text-red-300">
+              Unable to load activity.
+            </p>
+          ) : (
+            <HeatmapGrid
+              data={stats.allDays}
+              onSelectDay={selectHeatmapDay}
+              selectedDate={selectedHeatmapDate}
+            />
+          )}
         </div>
 
         {selectedHeatmapDay ? (
@@ -264,11 +261,7 @@ export function StatsPage() {
               </p>
             ) : (
               <SessionLog
-                focusRange={getRangeDatesForAnchor(
-                  'day',
-                  midnightInZone(selectedHeatmapDay.date, timezone),
-                  timezone
-                )}
+                focusRange={heatmapWindow ?? undefined}
                 pageSize={6}
                 sessions={selectedHeatmapSessions}
               />

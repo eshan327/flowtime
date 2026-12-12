@@ -12,7 +12,7 @@ export type TaskCategorySummary = Pick<
 >
 
 export interface TaskWithCategory extends Task {
-  categories: TaskCategorySummary | null
+  categories: Category | null
 }
 
 export type SessionWithTask = Session & {

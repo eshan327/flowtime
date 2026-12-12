@@ -4,6 +4,7 @@ import test from 'node:test'
 
 let now = 1_000_000
 let state: any
+let secondsLeft: number | undefined
 let chimeEnabled = true
 const effects: (() => void | (() => void))[] = []
 const commands: unknown[][] = []
@@ -31,16 +32,23 @@ Object.assign(globalThis, {
   document,
   powerTest: {
     effects,
+    timeState: (initial: () => number) => [
+      secondsLeft ?? initial(),
+      (seconds: number) => {
+        secondsLeft = seconds
+      },
+    ],
     store,
     now: () => now,
     settings: (select: (s: any) => unknown) => select({ chimeEnabled, chimeId: 'classic-rise' }),
-    send: (...args: unknown[]) => {
+    send: async (...args: unknown[]) => {
       commands.push(args)
     },
   },
 })
 const mocks: Record<string, string> = {
-  react: 'export const useEffect = callback => globalThis.powerTest.effects.push(callback)',
+  react:
+    'export const useState = globalThis.powerTest.timeState; export const useEffect = callback => globalThis.powerTest.effects.push(callback)',
   '@/features/timer/stores/timerStore':
     'export const MAX_SESSION_SECONDS = 21600; export const useTimerStore = globalThis.powerTest.store',
   '@/features/timer/stores/timerSettingsStore':
@@ -58,24 +66,23 @@ const hooks = registerHooks({
       : nextResolve(specifier, context)
   },
 })
-const { useTimer } = await import('../src/features/timer/hooks/useTimer.ts')
+const { useTimer, useClockSeconds } = await import('../src/features/timer/hooks/useTimer.ts')
 hooks.deregister()
 
 function mount(phase: string, showClock = true) {
   effects.length = 0
   commands.length = 0
   document.visibilityState = 'visible'
+  secondsLeft = undefined
   state = {
     phase,
     startedAt: new Date(now - 5000),
     breakEndAt: new Date(now + 10_000),
     syncRevision: 'observed',
     workSeconds: 0,
-    setWorkSeconds: (seconds: number) => {
-      state.workSeconds = seconds
-    },
   }
-  useTimer(true, showClock)
+  useTimer(true)
+  if (showClock) useClockSeconds()
   const cleanups = effects.map((effect) => effect())
   return () => {
     cleanups.forEach((cleanup) => cleanup?.())
@@ -84,22 +91,29 @@ function mount(phase: string, showClock = true) {
   }
 }
 
-test('work ticks stop while hidden and catch up from timestamps on return', () => {
-  const cleanup = mount('working')
-  try {
-    assert.equal(state.workSeconds, 5)
-    assert.equal(intervals.size, 1)
-    document.visibilityState = 'hidden'
-    document.dispatchEvent(new Event('visibilitychange'))
-    assert.equal(intervals.size, 0)
-    assert.equal(deadlines.size, 1)
-    now += 60_000
-    document.visibilityState = 'visible'
-    window.dispatchEvent(new Event('pageshow'))
-    assert.equal(state.workSeconds, 65)
-    assert.equal(intervals.size, 1)
-  } finally {
-    cleanup()
+test('only the dial ticks, stops while hidden and catches up from timestamps on return', () => {
+  for (const phase of ['working', 'breaking']) {
+    const cleanup = mount(phase)
+    try {
+      assert.equal(useClockSeconds(), phase === 'working' ? 5 : 10)
+      assert.equal(deadlines.size, 2)
+      const tick = [...deadlines.values()].find((job) => job.delay === 1000)!
+      now += 1400
+      tick.callback()
+      assert.equal(useClockSeconds(), phase === 'working' ? 6 : 9)
+      assert.equal(state.workSeconds, 0)
+      assert.ok([...deadlines.values()].some((job) => job.delay === 600))
+      document.visibilityState = 'hidden'
+      document.dispatchEvent(new Event('visibilitychange'))
+      assert.equal(deadlines.size, 1)
+      now += 5000
+      document.visibilityState = 'visible'
+      window.dispatchEvent(new Event('pageshow'))
+      assert.equal(useClockSeconds(), phase === 'working' ? 11 : 4)
+      assert.equal(deadlines.size, 2)
+    } finally {
+      cleanup()
+    }
   }
 })
 
@@ -112,6 +126,8 @@ test('break expiry and the six-hour cap keep one deadline without recurring back
       const deadline = deadlines.values().next().value!
       now += deadline.delay
       deadline.callback()
+      window.dispatchEvent(new Event('pageshow'))
+      document.dispatchEvent(new Event('visibilitychange'))
       assert.deepEqual(commands, [
         [phase === 'working' ? 'stop_work' : 'finish_break', undefined, 'observed'],
       ])
@@ -132,5 +148,20 @@ test('idle timers register no repeating timers or deadlines, and muted chimes ha
   } finally {
     cleanup()
     chimeEnabled = true
+  }
+})
+
+test('a corrected clock after sleep rearms the deadline without polling', async () => {
+  const cleanup = mount('breaking', false)
+  try {
+    const deadline = deadlines.values().next().value!
+    now += deadline.delay
+    deadline.callback()
+    now -= 200
+    await Promise.resolve()
+    assert.equal(deadlines.size, 1)
+    assert.equal(deadlines.values().next().value!.delay, 200)
+  } finally {
+    cleanup()
   }
 })

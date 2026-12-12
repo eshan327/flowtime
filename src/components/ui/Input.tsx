@@ -15,7 +15,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   const inputId = id ?? generatedId
 
   return (
-    <div className={cn('w-full', containerClassName)}>
+    <div className={cn('min-w-0 w-full', containerClassName)}>
       {label ? (
         <label
           className="block text-xs uppercase tracking-[0.1em] text-ink-tertiary"
