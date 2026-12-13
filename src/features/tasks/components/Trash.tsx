@@ -30,19 +30,20 @@ function TrashContents() {
   const refetchInterval = usePollingInterval(60_000)
   const query = useQuery({
     queryKey: ['trash', user?.id],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const [categories, tasks, sessions] = await Promise.all([
-        readAllFlowtime<Category>('categories', { trash: 'only' }),
-        readAllFlowtime<TaskWithCategory>('tasks', { status: 'all', trash: 'only' }),
-        readAllFlowtime<Session>('sessions', { trash: 'only' }),
+        readAllFlowtime<Category>('categories', { trash: 'only' }, signal),
+        readAllFlowtime<TaskWithCategory>('tasks', { status: 'all', trash: 'only' }, signal),
+        readAllFlowtime<Session>('sessions', { trash: 'only' }, signal),
       ])
       return { categories, tasks, sessions }
     },
     enabled: !!user,
     gcTime: 0,
+    staleTime: 30_000,
     refetchInterval,
-    refetchOnWindowFocus: 'always',
-    refetchOnReconnect: 'always',
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
   })
   const invalidateTrash = () =>
     Promise.all([

@@ -5,6 +5,7 @@ import test from 'node:test'
 const queries: any[] = []
 let rangeData: { by_day: unknown[]; by_hour: unknown[] } | undefined
 const calls: any[] = []
+const pages: any[] = []
 const connection = { visible: true, online: true }
 Object.assign(globalThis, {
   statsTest: {
@@ -16,6 +17,7 @@ Object.assign(globalThis, {
     },
     read: async (operation: string, input: unknown) => {
       calls.push({ operation, input })
+      if (pages.length) return pages.shift()
       return {
         session_count: 12,
         work_seconds: 3600,
@@ -61,8 +63,8 @@ hooks.deregister()
 test('Insights loads only summaries and timer totals request just one page', async () => {
   useStats('week', new Date('2026-11-06T12:00:00Z'))
   const [range, activity] = queries.splice(0)
-  await range.queryFn()
-  assert.deepEqual(await activity.queryFn(), [])
+  await range.queryFn({ signal: new AbortController().signal })
+  assert.deepEqual(await activity.queryFn({ signal: new AbortController().signal }), [])
   useStats('month', new Date('2026-10-06T12:00:00Z'))
   const [otherRange, otherActivity] = queries.splice(0)
   assert.notDeepEqual(otherRange.queryKey, range.queryKey)
@@ -72,7 +74,10 @@ test('Insights loads only summaries and timer totals request just one page', asy
   assert.ok(calls.every((call) => call.operation === 'summary'))
   calls.length = 0
   useTodaySummary()
-  assert.deepEqual(await queries.pop().queryFn(), { count: 12, totalWorkSeconds: 3600 })
+  assert.deepEqual(await queries.pop().queryFn({ signal: new AbortController().signal }), {
+    count: 12,
+    totalWorkSeconds: 3600,
+  })
   assert.equal(calls.length, 1)
   assert.equal(calls[0].input.limit, 1)
 })
@@ -129,4 +134,33 @@ test('sparse activity occupies calendar slots across DST and leap days', () => {
     rangeData = undefined
     queries.length = 0
   }
+})
+
+test('activity stops after the last day while rankings continue through task-only pages', async () => {
+  const first = Array.from({ length: 100 }, (_, i) => ({
+    date: i,
+    by_category: [],
+    work_seconds: 60,
+  }))
+  const last = { date: 100, by_category: [], work_seconds: 120 }
+  const page = (by_day: unknown[], offset: number | null) => ({
+    by_day,
+    next_cursor: offset ? { offset } : null,
+    by_task_snapshot: [{ task_id: offset }],
+    by_category_snapshot: [],
+  })
+  queries.length = 0
+  calls.length = 0
+  useStats('year', new Date())
+  const [range, activity] = queries.splice(0)
+  const options = { signal: new AbortController().signal }
+  pages.push(page(first, 100), page([last], 200))
+  const rows = await activity.queryFn(options)
+  assert.equal(rows.length, 101)
+  assert.equal(rows.at(-1), last)
+  assert.equal(calls.length, 2)
+  pages.push(page(first, 100), page([last], 200), page([], null))
+  const summary = await range.queryFn(options)
+  assert.equal(summary.by_task_snapshot.length, 3)
+  assert.equal(calls.length, 5)
 })

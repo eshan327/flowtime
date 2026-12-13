@@ -19,11 +19,16 @@ export function useTodaySummary() {
     ],
     // The first timer read can invalidate sessions and settings can change today's zone.
     enabled: !!user && settingsReady && (timerReady || !!timerSyncError),
+    staleTime: 30_000,
     refetchInterval,
-    refetchOnWindowFocus: 'always',
-    refetchOnReconnect: 'always',
-    queryFn: async () => {
-      const s = await readFlowtime<FocusSummary>('summary', { period: 'day', timezone, limit: 1 })
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    queryFn: async ({ signal }) => {
+      const s = await readFlowtime<FocusSummary>(
+        'summary',
+        { period: 'day', timezone, limit: 1 },
+        signal
+      )
       return { count: s.session_count, totalWorkSeconds: s.work_seconds }
     },
   })

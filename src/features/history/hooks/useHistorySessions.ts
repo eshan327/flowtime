@@ -10,32 +10,23 @@ interface UseHistorySessionsOptions {
 }
 
 export function useHistorySessions({ from, to, enabled = true }: UseHistorySessionsOptions) {
-  const { user } = useUser()
+  const { user, settingsReady, timerReady, timerSyncError } = useUser()
   const userId = user?.id
 
   const fromIso = from?.toISOString() ?? null
   const toIso = to?.toISOString() ?? null
 
+  const ready = settingsReady && (timerReady || !!timerSyncError)
   const query = useQuery({
     queryKey: queryKeys.sessionsHistoryRange(userId, fromIso, toIso),
-    enabled: enabled && !!userId,
-    queryFn: async () => {
-      if (!userId) {
-        throw new Error('User not authenticated')
-      }
-
-      return fetchSessionRows({
-        userId,
-        fromIso: fromIso ?? undefined,
-        toIso: toIso ?? undefined,
-        ascending: false,
-      })
-    },
+    enabled: enabled && !!userId && ready,
+    gcTime: !fromIso && !toIso ? 0 : 60_000,
+    queryFn: ({ signal }) => fetchSessionRows(fromIso, toIso, signal),
   })
 
   return {
     sessions: enabled ? (query.data ?? []) : [],
-    isLoading: query.isLoading,
+    isLoading: (enabled && !!userId && !ready) || query.isLoading,
     error: query.error,
   }
 }

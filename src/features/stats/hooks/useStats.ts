@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useUser } from '@/context/UserContext'
 import { useTimerSettingsStore } from '@/features/timer/stores/timerSettingsStore'
-import { fetchFocusSummary, type FocusDay } from '@/lib/focusSummary'
+import { fetchFocusSummary, fetchActivityDays, type FocusDay } from '@/lib/focusSummary'
 import { getRangeDatesForAnchor } from '@/lib/dateRange'
 import { queryKeys } from '@/lib/queryKeys'
 import { DEFAULT_NEUTRAL_COLOR } from '@/lib/colors'
@@ -47,7 +47,7 @@ function monthlyTotals(rows: DaySummary[], year: string): DaySummary[] {
 }
 
 export function useStats(range: TimeRange, anchorDate: Date) {
-  const { user } = useUser()
+  const { user, settingsReady, timerReady, timerSyncError } = useUser()
   const userId = user?.id
   const timezone = useTimerSettingsStore((s) => s.timezone)
   const refetchInterval = usePollingInterval(60_000)
@@ -57,9 +57,11 @@ export function useStats(range: TimeRange, anchorDate: Date) {
   )
   const { from, to } = selectedWindow
   const refresh = {
-    enabled: !!userId,
-    refetchOnWindowFocus: 'always',
-    refetchOnReconnect: 'always',
+    enabled: !!userId && settingsReady && (timerReady || !!timerSyncError),
+    staleTime: 30_000,
+    gcTime: 60_000,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
   } as const
 
   const query = useQuery({
@@ -69,14 +71,17 @@ export function useStats(range: TimeRange, anchorDate: Date) {
       timezone,
     ],
     refetchInterval,
-    queryFn: () =>
-      fetchFocusSummary({
-        from: from.toISOString(),
-        to: to.toISOString(),
-        timezone,
-        period: range === 'day' ? 'day' : undefined,
-        anchor: range === 'day' ? dateKeyInZone(anchorDate, timezone) : undefined,
-      }),
+    queryFn: ({ signal }) =>
+      fetchFocusSummary(
+        {
+          from: from.toISOString(),
+          to: to.toISOString(),
+          timezone,
+          period: range === 'day' ? 'day' : undefined,
+          anchor: range === 'day' ? dateKeyInZone(anchorDate, timezone) : undefined,
+        },
+        signal
+      ),
   })
 
   // The activity grid always shows the past year, independent of the period being explored.
@@ -84,15 +89,18 @@ export function useStats(range: TimeRange, anchorDate: Date) {
     ...refresh,
     queryKey: [...queryKeys.sessionsHeatmap(userId), timezone],
     refetchInterval: refetchInterval && 5 * 60_000,
-    queryFn: async () => {
+    staleTime: 120_000,
+    queryFn: ({ signal }) => {
       const yearAgo = new Date()
       yearAgo.setUTCFullYear(yearAgo.getUTCFullYear() - 1)
-      const { by_day } = await fetchFocusSummary({
-        from: yearAgo.toISOString(),
-        to: new Date().toISOString(),
-        timezone,
-      })
-      return by_day
+      return fetchActivityDays(
+        {
+          from: yearAgo.toISOString(),
+          to: new Date().toISOString(),
+          timezone,
+        },
+        signal
+      )
     },
   })
 
@@ -124,31 +132,38 @@ export function useStats(range: TimeRange, anchorDate: Date) {
       return recorded.get(date) ?? { date, totalSeconds: 0, byCategory: [] }
     })
   }, [rows, range, from, to, timezone])
+  const byCategory = useMemo(
+    () =>
+      (summary?.by_category_snapshot ?? []).map((c) => ({
+        key: JSON.stringify([c.category_id, c.category_name, c.color]),
+        name: c.category_name ?? 'Uncategorized',
+        color: c.color ?? DEFAULT_NEUTRAL_COLOR,
+        totalSeconds: c.work_seconds,
+      })),
+    [summary?.by_category_snapshot]
+  )
+  const byTask = useMemo(
+    () =>
+      (summary?.by_task_snapshot ?? []).map((t) => ({
+        key: JSON.stringify([t.task_id, t.task_name, t.category_id, t.category_name, t.color]),
+        name: t.task_name ?? 'No task',
+        color: t.color ?? DEFAULT_NEUTRAL_COLOR,
+        totalSeconds: t.work_seconds,
+      })),
+    [summary?.by_task_snapshot]
+  )
   return {
     selectedWindow,
-    activityLoading: activity.isLoading,
+    activityLoading: (!!userId && !refresh.enabled) || activity.isLoading,
     activityError: activity.error,
-    isLoading: query.isLoading,
+    isLoading: (!!userId && !refresh.enabled) || query.isLoading,
     error: query.error,
     totalSessions: summary?.session_count ?? 0,
     totalWorkSeconds: summary?.work_seconds ?? 0,
     currentStreak: summary?.current_streak ?? 0,
     chartData,
-    byCategory: (summary?.by_category_snapshot ?? []).map((c) => ({
-      categoryId: c.category_id,
-      categoryName: c.category_name ?? 'Uncategorized',
-      color: c.color ?? DEFAULT_NEUTRAL_COLOR,
-      totalSeconds: c.work_seconds,
-      sessionCount: c.session_count,
-    })),
-    byTask: (summary?.by_task_snapshot ?? []).map((t) => ({
-      taskId: t.task_id,
-      taskName: t.task_name ?? 'No task',
-      categoryName: t.category_name,
-      color: t.color ?? DEFAULT_NEUTRAL_COLOR,
-      totalSeconds: t.work_seconds,
-      sessionCount: t.session_count,
-    })),
+    byCategory,
+    byTask,
     allDays,
   }
 }

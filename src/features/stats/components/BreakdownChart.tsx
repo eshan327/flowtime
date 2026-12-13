@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { BarChart3 } from 'lucide-react'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { formatDuration } from '@/lib/formatting'
@@ -7,21 +8,22 @@ interface BreakdownDatum {
   name: string
   color: string
   totalSeconds: number
-  sessionCount: number
-  detail?: string
 }
 
 interface BreakdownChartProps {
   data: BreakdownDatum[]
 }
 
-export function BreakdownChart({ data }: BreakdownChartProps) {
-  if (!data.some((item) => item.totalSeconds > 0)) {
+export const BreakdownChart = memo(function BreakdownChart({ data }: BreakdownChartProps) {
+  let totalSeconds = 0,
+    maxSeconds = 0
+  for (const item of data) {
+    totalSeconds += item.totalSeconds
+    maxSeconds = Math.max(maxSeconds, item.totalSeconds)
+  }
+  if (!maxSeconds) {
     return <EmptyState icon={<BarChart3 className="h-5 w-5" />} title="No focus data yet" />
   }
-
-  const maxSeconds = Math.max(...data.map((item) => item.totalSeconds), 1)
-  const totalSeconds = data.reduce((sum, item) => sum + item.totalSeconds, 0)
 
   return (
     <ol aria-label="Focus time ranking" className="space-y-4">
@@ -56,4 +58,4 @@ export function BreakdownChart({ data }: BreakdownChartProps) {
       ))}
     </ol>
   )
-}
+})

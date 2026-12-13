@@ -174,9 +174,10 @@ export function predictTimer(
 export const timerJournalPrefix = (userId: string) => 'flowtime-command-v2:' + userId + ':'
 export function readTimerJournal(userId: string): TimerJournalEntry[] {
   const result: TimerJournalEntry[] = []
-  for (let i = 0; i < localStorage.length; i++) {
+  const prefix = timerJournalPrefix(userId)
+  for (let i = 0, count = localStorage.length; i < count; i++) {
     const key = localStorage.key(i)
-    if (key?.startsWith(timerJournalPrefix(userId))) {
+    if (key?.startsWith(prefix)) {
       const entry: TimerJournalEntry = JSON.parse(localStorage.getItem(key)!)
       // Retry actions held by the retired browser clock check through normal server validation.
       if (
@@ -189,18 +190,23 @@ export function readTimerJournal(userId: string): TimerJournalEntry[] {
       result.push(entry)
     }
   }
-  const sorted = result.sort(
-    (a, b) => a.queuedAt.localeCompare(b.queuedAt) || a.id.localeCompare(b.id)
-  )
+  if (result.length < 2) return result
+  result.sort((a, b) => a.queuedAt.localeCompare(b.queuedAt) || a.id.localeCompare(b.id))
+  // Follow revision chains once, even after a long offline stretch or clock change.
+  const revisions = new Map(result.map((entry) => [entry.input.next_revision, entry]))
+  const seen = new Set<string>()
   const ordered: TimerJournalEntry[] = []
-  const visit = (entry: TimerJournalEntry, seen = new Set<string>()) => {
-    if (ordered.some((e) => e.id === entry.id) || seen.has(entry.id)) return
-    seen.add(entry.id)
-    const parent = sorted.find((e) => e.input.next_revision === entry.input.expected_revision)
-    if (parent) visit(parent, seen)
-    ordered.push(entry)
+  const chain: TimerJournalEntry[] = []
+  for (const entry of result) {
+    let current: TimerJournalEntry | undefined = entry
+    while (current && !seen.has(current.id)) {
+      seen.add(current.id)
+      chain.push(current)
+      const parent: string | null = current.input.expected_revision
+      current = parent ? revisions.get(parent) : undefined
+    }
+    while (chain.length) ordered.push(chain.pop()!)
   }
-  for (const entry of sorted) visit(entry)
   return ordered
 }
 export function storeTimerCommand(entry: TimerJournalEntry) {

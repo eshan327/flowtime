@@ -260,6 +260,26 @@ test('a successful task switch never publishes a retry notice, even during the w
   }
 })
 
+test('one offline batch refreshes history once for multiple completed runs', async () => {
+  const cleanup = mount()
+  try {
+    await retryTimerCommands()
+    failure = { code: 'PGRST002', message: 'Temporary service failure' }
+    for (let i = 0; i < 2; i++) {
+      await sendTimerCommand('start_work')
+      await sendTimerCommand('stop_work')
+    }
+    assert.equal(readTimerJournal(userId).length, 4)
+    const before = invalidations.length
+    failure = undefined
+    await retryTimerCommands()
+    assert.equal(readTimerJournal(userId).length, 0)
+    assert.equal(invalidations.length, before + 1)
+  } finally {
+    cleanup()
+  }
+})
+
 test('cleanup cancels clicks waiting behind a poll', async () => {
   const cleanup = mount()
   await retryTimerCommands()
@@ -354,6 +374,7 @@ test('idle sync slows down and unchanged polls avoid notifying timer subscribers
     const before = useTimerCommandStatus.getState()
     await retryTimerCommands()
     assert.equal(useTimerCommandStatus.getState(), before)
+    assert.equal(pollingDelay, 60_000)
     const count = invalidations.length
     await sendTimerCommand('start_work')
     assert.equal(pollingDelay, 15_000)

@@ -1,6 +1,5 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import { DEFAULT_BREAK_DIVISOR, getBreakSeconds } from '@/features/timer/stores/timerSettingsStore'
 
 export type TimerPhase = 'idle' | 'working' | 'breaking' | 'done'
 
@@ -30,25 +29,7 @@ export interface TimerState {
   selectedCategoryName: string | null
   selectedCategoryColor: string | null
   runawayDetected: boolean
-  startWork: (userId: string) => void
-  stopWork: (options?: { breakDivisor?: number }) => void
-  setWorkSeconds: (seconds: number) => void
-  finishBreak: () => void
-  skipBreak: () => void
   clearUserState: () => void
-  setSelectedTask: (taskId: string | null, userId?: string) => void
-  clearUnavailableTask: (tasks: { id: string }[]) => void
-  setSelectedTaskSnapshot: (
-    task: {
-      name: string
-      color: string
-      categoryId: string | null
-      categoryName: string | null
-      categoryColor: string | null
-    } | null
-  ) => void
-  triggerRunaway: (options?: { breakDivisor?: number }) => void
-  dismissRunaway: () => void
 }
 
 export function createInitialTimerState() {
@@ -96,102 +77,10 @@ const timerStorage = {
 
 export const useTimerStore = create<TimerState>()(
   persist(
-    (set, get) => ({
+    // Transitions are handled by the command queue. The store persists its snapshots.
+    (set) => ({
       ...createInitialTimerState(),
-
-      startWork: (userId) => {
-        const { selectedTaskId } = get()
-        if (!selectedTaskId) {
-          return
-        }
-
-        set({
-          sessionId: crypto.randomUUID(),
-          ownerUserId: userId,
-          phase: 'working',
-          workSeconds: 0,
-          breakEndAt: null,
-          breakTotal: 0,
-          startedAt: new Date(),
-          runawayDetected: false,
-        })
-      },
-
-      stopWork: (options) => {
-        const { workSeconds } = get()
-        const breakDuration = getBreakSeconds(
-          workSeconds,
-          options?.breakDivisor ?? DEFAULT_BREAK_DIVISOR
-        )
-        const breakEndAt = new Date(Date.now() + breakDuration * 1000)
-
-        set({
-          phase: 'breaking',
-          breakEndAt,
-          breakTotal: breakDuration,
-        })
-      },
-
-      setWorkSeconds: (seconds) => {
-        if (get().workSeconds !== seconds) set({ workSeconds: seconds })
-      },
-
-      finishBreak: () => set({ phase: 'done', breakEndAt: null }),
-
-      skipBreak: () =>
-        set({
-          phase: 'idle',
-          breakEndAt: null,
-          breakTotal: 0,
-          workSeconds: 0,
-          startedAt: null,
-        }),
-
       clearUserState: () => set(createInitialTimerState()),
-
-      setSelectedTask: (taskId, userId) =>
-        set((state) => ({
-          ownerUserId: userId ?? state.ownerUserId,
-          selectedTaskId: taskId,
-          selectedTaskName: taskId !== state.selectedTaskId ? null : state.selectedTaskName,
-          selectedTaskColor: taskId !== state.selectedTaskId ? null : state.selectedTaskColor,
-          selectedCategoryId: taskId !== state.selectedTaskId ? null : state.selectedCategoryId,
-          selectedCategoryName: taskId !== state.selectedTaskId ? null : state.selectedCategoryName,
-          selectedCategoryColor:
-            taskId !== state.selectedTaskId ? null : state.selectedCategoryColor,
-        })),
-
-      clearUnavailableTask: (tasks) => {
-        const { phase, runawayDetected, selectedTaskId, setSelectedTask } = get()
-        if (phase === 'working' || runawayDetected || !selectedTaskId) return
-        if (!tasks.some((task) => task.id === selectedTaskId)) setSelectedTask(null)
-      },
-
-      setSelectedTaskSnapshot: (task) =>
-        set({
-          selectedTaskName: task?.name ?? null,
-          selectedTaskColor: task?.color ?? null,
-          selectedCategoryId: task?.categoryId ?? null,
-          selectedCategoryName: task?.categoryName ?? null,
-          selectedCategoryColor: task?.categoryColor ?? null,
-        }),
-
-      triggerRunaway: (options) => {
-        const breakDuration = getBreakSeconds(
-          MAX_SESSION_SECONDS,
-          options?.breakDivisor ?? DEFAULT_BREAK_DIVISOR
-        )
-
-        set({
-          phase: 'done',
-          workSeconds: MAX_SESSION_SECONDS,
-          breakEndAt: null,
-          breakTotal: breakDuration,
-          runawayDetected: true,
-        })
-      },
-
-      dismissRunaway: () => set({ runawayDetected: false }),
     }),
     {
       name: 'flowtime-timer-state',

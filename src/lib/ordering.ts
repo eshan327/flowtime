@@ -2,19 +2,6 @@ export type DropPlacement = 'before' | 'after'
 
 const DRAG_DATA_FALLBACK_TYPE = 'text/plain'
 
-export function requireUserId(userId?: string): string {
-  if (!userId) {
-    throw new Error('User is not authenticated')
-  }
-
-  return userId
-}
-
-export function getNextPosition(items: Array<{ position: number }>) {
-  const maxPosition = items.length > 0 ? Math.max(...items.map((item) => item.position)) : -1
-  return maxPosition + 1
-}
-
 export interface PositionedItem {
   id: string
   position: number
@@ -27,14 +14,14 @@ export function sortByPositionAndCreatedAt<T extends PositionedItem>(items: T[])
   )
 }
 
+// The task and category lists pass their displayed order.
 export function getDropInsertPosition<T extends { id: string; position: number }>(
   items: T[],
   draggedId: string,
   targetId: string,
   placement: DropPlacement
 ) {
-  const ordered = [...items].sort((a, b) => a.position - b.position)
-  const withoutDragged = ordered.filter((item) => item.id !== draggedId)
+  const withoutDragged = items.filter((item) => item.id !== draggedId)
   const targetIndex = withoutDragged.findIndex((item) => item.id === targetId)
   if (targetIndex === -1) return null
 
@@ -53,16 +40,15 @@ export function getStepMovePosition<T extends { id: string; position: number }>(
   itemId: string,
   direction: -1 | 1
 ) {
-  const ordered = [...items].sort((a, b) => a.position - b.position)
-  const currentIndex = ordered.findIndex((item) => item.id === itemId)
+  const currentIndex = items.findIndex((item) => item.id === itemId)
   if (currentIndex === -1) return null
 
   const targetIndex = currentIndex + direction
-  if (targetIndex < 0 || targetIndex >= ordered.length) return null
+  if (targetIndex < 0 || targetIndex >= items.length) return null
 
-  const target = ordered[targetIndex]
+  const target = items[targetIndex]
   const placement: DropPlacement = direction < 0 ? 'before' : 'after'
-  return getDropInsertPosition(ordered, itemId, target.id, placement)
+  return getDropInsertPosition(items, itemId, target.id, placement)
 }
 
 export function setDragData(dataTransfer: DataTransfer, type: string, id: string) {

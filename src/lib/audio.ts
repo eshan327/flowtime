@@ -161,25 +161,34 @@ export function playDoneChime(chimeId: ChimeOptionId = DEFAULT_DONE_CHIME_ID): v
 const CHIME_LEAD_MS = 3000
 
 export function scheduleDoneChime(deadline: Date, chimeId: ChimeOptionId) {
-  const delay = deadline.getTime() - Date.now() - CHIME_LEAD_MS
-  if (delay <= 0 || typeof document === 'undefined' || document.visibilityState !== 'visible')
+  const leadTime = deadline.getTime() - CHIME_LEAD_MS
+  if (leadTime <= Date.now() || typeof document === 'undefined')
     return armDoneChime(deadline, chimeId)
 
+  let timeout: number | undefined
   let cancel: (() => void) | undefined
-  const stopWaiting = () => {
-    window.clearTimeout(timeout)
-    document.removeEventListener('visibilitychange', arm)
-    window.removeEventListener('pagehide', arm)
-  }
   const arm = () => {
-    stopWaiting()
-    cancel = armDoneChime(deadline, chimeId)
+    window.clearTimeout(timeout)
+    cancel ??= armDoneChime(deadline, chimeId)
   }
-  const timeout = window.setTimeout(arm, delay)
-  document.addEventListener('visibilitychange', arm)
+  const update = () => {
+    const delay = leadTime - Date.now()
+    if (delay <= 0 || document.visibilityState !== 'visible') return arm()
+    // A quick tab switch should not leave the audio graph awake for the rest of a long break.
+    cancel?.()
+    cancel = undefined
+    window.clearTimeout(timeout)
+    timeout = window.setTimeout(arm, delay)
+  }
+  update()
+  document.addEventListener('visibilitychange', update)
   window.addEventListener('pagehide', arm)
+  window.addEventListener('pageshow', update)
   return () => {
-    stopWaiting()
+    window.clearTimeout(timeout)
+    document.removeEventListener('visibilitychange', update)
+    window.removeEventListener('pagehide', arm)
+    window.removeEventListener('pageshow', update)
     cancel?.()
   }
 }

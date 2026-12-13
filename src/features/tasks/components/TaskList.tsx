@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, ListTodo } from 'lucide-react'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { AddTaskForm } from '@/features/tasks/components/AddTaskForm'
@@ -37,12 +37,8 @@ function buildSections(
   categories: Category[],
   activeTab: string
 ): TaskSection[] {
-  const sortedCategories = sortByPositionAndCreatedAt(categories)
-  const sortedTasks = sortByPositionAndCreatedAt(tasks)
-  const categoriesById = new Map(sortedCategories.map((category) => [category.id, category]))
-
   if (activeTab !== 'all') {
-    const activeCategory = categoriesById.get(activeTab)
+    const activeCategory = categories.find((category) => category.id === activeTab)
     const categoryId = activeCategory?.id ?? null
 
     return [
@@ -51,11 +47,13 @@ function buildSections(
         title: activeCategory?.name ?? 'Uncategorized',
         categoryId,
         color: activeCategory?.color ?? DEFAULT_TASK_COLOR,
-        tasks: sortedTasks.filter((task) => task.category_id === categoryId),
+        tasks: sortByPositionAndCreatedAt(tasks.filter((task) => task.category_id === categoryId)),
       },
     ]
   }
 
+  const sortedCategories = sortByPositionAndCreatedAt(categories)
+  const sortedTasks = sortByPositionAndCreatedAt(tasks)
   const activeSectionsByCategoryId = new Map<string, TaskSection>()
   for (const category of sortedCategories) {
     activeSectionsByCategoryId.set(category.id, {
@@ -102,7 +100,7 @@ function buildSections(
   return sections
 }
 
-export function TaskList({
+export const TaskList = memo(function TaskList({
   tasks,
   categories,
   activeTab,
@@ -195,4 +193,4 @@ export function TaskList({
       )}
     </div>
   )
-}
+})

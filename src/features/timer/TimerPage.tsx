@@ -86,6 +86,7 @@ export function TimerPage() {
     if (timerReady) void sendTimerCommand('skip_break')
   }, [timerReady])
 
+  const openSettings = useCallback(() => setIsSettingsOpen(true), [])
   useTimerKeyboardShortcuts({
     enabled: timerReady && shortcutsEnabled,
     phase,
@@ -94,7 +95,7 @@ export function TimerPage() {
     onStartWork: handleStartWork,
     onStopWork: handleStopWork,
     onSkipBreak: handleSkipBreak,
-    onOpenSettings: () => setIsSettingsOpen(true),
+    onOpenSettings: openSettings,
   })
 
   return (
@@ -125,7 +126,7 @@ export function TimerPage() {
             onFocus={() => void loadTimerSettings().catch(() => undefined)}
             onMouseEnter={() => void loadTimerSettings().catch(() => undefined)}
             className="h-[52px] w-[52px] shrink-0 rounded-xl border border-surface-border bg-surface-panel/50"
-            onClick={() => setIsSettingsOpen(true)}
+            onClick={openSettings}
             size="icon"
             title="Timer settings"
             variant="ghost"

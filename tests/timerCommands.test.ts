@@ -111,6 +111,20 @@ test('journal retries retired clock reviews, retains server conflicts and orders
   assert.equal(entries.find((e) => e.id === 'b')!.conflict, 'Timer changed on another device.')
   assert.equal(values.get(otherKey), otherEntry)
   assert.equal(readTimerJournal('other').length, 0)
+
+  // Reverse timestamps put the newest dependency first after a clock correction.
+  const chain = Array.from({ length: 500 }, (_, i) => ({
+    ...retried,
+    id: String(i),
+    queuedAt: String(500 - i).padStart(3, '0'),
+    input: { ...first, expected_revision: i ? String(i - 1) : null, next_revision: String(i) },
+  }))
+  values.clear()
+  for (const entry of chain) storeTimerCommand(entry)
+  assert.deepEqual(
+    readTimerJournal('owner').map((e) => e.id),
+    chain.map((e) => e.id)
+  )
 })
 
 test('account calendar boundaries and precise local edits handle DST, offsets, milliseconds and nonexistent times', () => {

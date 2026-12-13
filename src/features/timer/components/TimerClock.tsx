@@ -10,17 +10,22 @@ interface TimerClockProps {
   accentColor: string
 }
 
-// Reuse the same SVG elements on each tick.
+// Build the two static SVG paths once for all clock instances.
+function ticks(major: boolean) {
+  let path = ''
+  for (let i = 0; i < 60; i++) {
+    if ((i % 5 === 0) !== major) continue
+    const angle = (i * Math.PI) / 30
+    const point = (r: number) =>
+      (200 + r * Math.sin(angle)).toFixed(2) + ' ' + (200 - r * Math.cos(angle)).toFixed(2)
+    path += 'M' + point(182) + 'L' + point(major ? 164 : 174)
+  }
+  return path
+}
 const dialMarks = (
   <g stroke="currentColor">
-    {Array.from({ length: 60 }, (_, i) => (
-      <path
-        key={i}
-        d={i % 5 === 0 ? 'M200 18v18' : 'M200 18v8'}
-        strokeWidth={i % 5 === 0 ? 2.5 : 1}
-        transform={`rotate(${i * 6} 200 200)`}
-      />
-    ))}
+    <path d={ticks(true)} strokeWidth="2.5" />
+    <path d={ticks(false)} />
   </g>
 )
 

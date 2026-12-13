@@ -55,15 +55,18 @@ export function StatsPage() {
   const isCurrentWindow = selectedWindow.from.getTime() === currentWindow.from.getTime()
   const canGoPrevious = previousWindow.to.getTime() >= navigationFloor.getTime()
   const canGoNext = selectedWindow.from.getTime() < currentWindow.from.getTime()
-  const selectedWindowLabel =
-    range === 'week'
-      ? new Intl.DateTimeFormat('en-US', {
-          timeZone: timezone,
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-        }).formatRange(selectedWindow.from, new Date(selectedWindow.to.getTime() - 1))
-      : formatRangeWindow(range, selectedWindow.from, selectedWindow.to, timezone)
+  const selectedWindowLabel = useMemo(
+    () =>
+      range === 'week'
+        ? new Intl.DateTimeFormat('en-US', {
+            timeZone: timezone,
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+          }).formatRange(selectedWindow.from, new Date(selectedWindow.to.getTime() - 1))
+        : formatRangeWindow(range, selectedWindow.from, selectedWindow.to, timezone),
+    [range, timezone, selectedWindow]
+  )
   const hasRangeData = stats.totalSessions > 0
   const selectedDayCount = Math.max(
     1,
@@ -92,19 +95,17 @@ export function StatsPage() {
     [selectedHeatmapDate, timezone]
   )
   const daySessions = useQuery({
-    queryKey: queryKeys.sessionsHistoryRange(
-      user?.id,
-      heatmapWindow?.from.toISOString() ?? null,
-      heatmapWindow?.to.toISOString() ?? null
-    ),
+    queryKey: heatmapWindow
+      ? queryKeys.sessionsHistoryRange(
+          user?.id,
+          heatmapWindow.from.toISOString(),
+          heatmapWindow.to.toISOString()
+        )
+      : ['sessions', user?.id, 'no-day-selected'],
+    gcTime: 60_000,
     enabled: !!user && !!heatmapWindow && !!selectedHeatmapDay?.totalSeconds,
-    queryFn: () =>
-      fetchSessionRows({
-        userId: user!.id,
-        ascending: false,
-        fromIso: heatmapWindow!.from.toISOString(),
-        toIso: heatmapWindow!.to.toISOString(),
-      }),
+    queryFn: ({ signal }) =>
+      fetchSessionRows(heatmapWindow!.from.toISOString(), heatmapWindow!.to.toISOString(), signal),
   })
   const selectedHeatmapSessions = useMemo(
     () =>
@@ -298,29 +299,12 @@ export function StatsPage() {
         <div className="grid items-start gap-8 border-t border-surface-border-subtle pt-6 lg:grid-cols-2 xl:gap-12">
           <section className="min-w-0">
             <h2 className="section-title mb-4">Time by category</h2>
-            <BreakdownChart
-              data={stats.byCategory.map((item) => ({
-                color: item.color,
-                key: JSON.stringify([item.categoryId, item.categoryName, item.color]),
-                name: item.categoryName,
-                sessionCount: item.sessionCount,
-                totalSeconds: item.totalSeconds,
-              }))}
-            />
+            <BreakdownChart data={stats.byCategory} />
           </section>
 
           <section className="min-w-0">
             <h2 className="section-title mb-4">Time by task</h2>
-            <BreakdownChart
-              data={stats.byTask.map((item) => ({
-                color: item.color,
-                detail: item.categoryName ?? 'Uncategorized',
-                key: JSON.stringify([item.taskId, item.taskName, item.categoryName, item.color]),
-                name: item.taskName,
-                sessionCount: item.sessionCount,
-                totalSeconds: item.totalSeconds,
-              }))}
-            />
+            <BreakdownChart data={stats.byTask} />
           </section>
         </div>
       ) : null}

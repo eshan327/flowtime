@@ -167,6 +167,18 @@ test('visible breaks leave audio asleep until near expiry, but hide arms it ahea
   assert.equal(timers.size, 0)
   assert.equal(ctx.notes.length, count + 5)
   assert.equal(ctx.notes.at(-2)!.starts[0], 70)
+  now += 10_000
+  document.visibilityState = 'visible'
+  document.dispatchEvent(new Event('visibilitychange'))
+  assert.equal(ctx.state, 'suspended')
+  assert.equal(timers.size, 1)
+  assert.ok(timers.has(47000))
+  document.visibilityState = 'hidden'
+  document.dispatchEvent(new Event('visibilitychange'))
+  window.dispatchEvent(new Event('pagehide'))
+  assert.equal(ctx.notes.length, count + 7)
+  assert.equal(ctx.notes.at(-2)!.starts[0], 60)
   background()
+  assert.equal(timers.size, 0)
   assert.equal(ctx.state, 'suspended')
 })

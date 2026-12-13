@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Spinner } from '@/components/ui/Spinner'
 import { AddCategoryForm } from '@/features/tasks/components/AddCategoryForm'
 import { CategoryTabs } from '@/features/tasks/components/CategoryTabs'
@@ -31,6 +31,11 @@ export function TasksPage() {
     reorderTask,
   } = useTasks()
 
+  const changeTask = updateTask.mutateAsync
+  const completeTask = useCallback(
+    (id: string) => changeTask({ id, completedAt: new Date().toISOString() }),
+    [changeTask]
+  )
   const resolvedActiveTab =
     activeTab !== 'all' && !categories.some((category) => category.id === activeTab)
       ? 'all'
@@ -83,11 +88,9 @@ export function TasksPage() {
         activeTab={resolvedActiveTab}
         categories={categories}
         onAddTask={addTask.mutateAsync}
-        onCompleteTask={(id) =>
-          updateTask.mutateAsync({ id, completedAt: new Date().toISOString() })
-        }
+        onCompleteTask={completeTask}
         onDeleteTask={deleteTask.mutateAsync}
-        onMoveTask={({ id, categoryId }) => updateTask.mutateAsync({ id, categoryId })}
+        onMoveTask={changeTask}
         onReorderTask={reorderTask.mutateAsync}
         onUpdateTask={updateTask.mutateAsync}
         tasks={activeTasks}

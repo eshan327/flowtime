@@ -51,25 +51,6 @@ function openOutboxDatabase() {
   })
 }
 
-export async function queueSession(payload: SaveSessionInput) {
-  const database = await openOutboxDatabase()
-  if (!database) return false
-
-  try {
-    const transaction = database.transaction(STORE_NAME, 'readwrite')
-    transaction.objectStore(STORE_NAME).put({
-      id: payload.id,
-      userId: payload.user_id,
-      queuedAt: new Date().toISOString(),
-      payload,
-    } satisfies QueuedSession)
-    await transactionToPromise(transaction)
-    return true
-  } finally {
-    database.close()
-  }
-}
-
 export async function removeQueuedSession(sessionId: string) {
   const database = await openOutboxDatabase()
   if (!database) return

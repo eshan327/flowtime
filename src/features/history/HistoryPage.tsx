@@ -221,9 +221,10 @@ export function HistoryPage() {
     deleteTask,
   } = useTasks('all')
   const { updateSession, softDeleteSession, restoreSession } = useSessionMutations()
+  const needsTasks = manualOpen || !!editingSession
   const sessionTasks = useMemo(
-    () => [...activeTasks, ...completedTasks],
-    [activeTasks, completedTasks]
+    () => (needsTasks ? [...activeTasks, ...completedTasks] : []),
+    [needsTasks, activeTasks, completedTasks]
   )
 
   const historyWindow = useMemo(
@@ -259,23 +260,28 @@ export function HistoryPage() {
     )
   }, [completedTasks, historyWindow])
 
-  const filteredSessions = useMemo(() => {
-    const search = sessionSearch.trim().toLocaleLowerCase()
-    if (!search) return sessions
-
-    const searchDate = new Intl.DateTimeFormat(undefined, { timeZone: timezone })
-    return sessions.filter((session) => {
+  const search = sessionSearch.trim().toLocaleLowerCase()
+  const searching = search.length > 0
+  // Only retain the search index while filtering. Keep fields separate across matches.
+  const searchIndex = useMemo(() => {
+    if (!searching) return null
+    const date = new Intl.DateTimeFormat(undefined, { timeZone: timezone })
+    return sessions.map((session) => {
       const snapshot = snapshotSession(session)
-      const values = [
-        snapshot.taskNameSnapshot,
+      return [
+        snapshot.taskNameSnapshot ?? '',
         snapshot.categoryNameSnapshot ?? 'Uncategorized',
-        session.notes,
-        searchDate.format(Date.parse(session.started_at)),
+        session.notes ?? '',
+        date.format(Date.parse(session.started_at)),
       ]
-
-      return values.some((value) => value?.toLocaleLowerCase().includes(search))
+        .join('\u0000')
+        .toLocaleLowerCase()
     })
-  }, [sessionSearch, sessions, timezone])
+  }, [searching, sessions, timezone])
+  const filteredSessions = useMemo(
+    () => (searchIndex ? sessions.filter((_, i) => searchIndex[i].includes(search)) : sessions),
+    [searchIndex, search, sessions]
+  )
   const historyFocusSeconds = useMemo(
     () =>
       sessions.reduce(
@@ -529,7 +535,7 @@ export function HistoryPage() {
             />
           </div>
         </div>
-        {sessionSearch.trim() && filteredSessions.length > 0 ? (
+        {searching && filteredSessions.length > 0 ? (
           <p className="text-sm text-ink-secondary" role="status">
             {filteredSessions.length} matching{' '}
             {filteredSessions.length === 1 ? 'session' : 'sessions'}
@@ -565,7 +571,7 @@ export function HistoryPage() {
           <div>
             <SessionLog
               key={JSON.stringify([range, customFrom, customTo, sessionSearch])}
-              emptyMessage={sessionSearch.trim() ? 'No sessions match your search.' : undefined}
+              emptyMessage={searching ? 'No sessions match your search.' : undefined}
               deletingSessionId={softDeleteSession.isPending ? softDeleteSession.variables : null}
               focusRange={historyWindow ?? undefined}
               onDelete={handleDeleteSession}

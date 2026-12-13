@@ -129,6 +129,7 @@ export function useTimerSync(userId: string | undefined) {
     if (!userId) return
     let stopped = false,
       ready = false
+    let lastIdleRevision: string | null | undefined
     function updateStatus(error: unknown = null, journal = readTimerJournal(userId!)) {
       if (stopped) return
       const conflicts = journal.filter((entry) => entry.conflict)
@@ -136,14 +137,20 @@ export function useTimerSync(userId: string | undefined) {
       const previousStatus = useTimerCommandStatus.getState()
       if (
         pending !== previousStatus.pending ||
-        conflicts.length ||
-        previousStatus.conflicts.length
+        conflicts.length !== previousStatus.conflicts.length ||
+        conflicts.some(
+          (entry, i) =>
+            entry.id !== previousStatus.conflicts[i].id ||
+            entry.conflict !== previousStatus.conflicts[i].conflict
+        )
       ) {
         useTimerCommandStatus.setState({ pending, conflicts })
       }
-      const { phase } = useTimerStore.getState()
-      const idle = phase === 'idle' || phase === 'done'
-      polling.setDelay(idle && !pending && !error ? 30_000 : 15_000)
+      const { phase, syncRevision } = useTimerStore.getState()
+      const idle = (phase === 'idle' || phase === 'done') && !pending && !error
+      // Back off only after the idle revision stays unchanged. Actions still read before writing.
+      polling.setDelay(!idle ? 15_000 : syncRevision === lastIdleRevision ? 60_000 : 30_000)
+      lastIdleRevision = idle ? syncRevision : undefined
       setStatus((previous) =>
         previous.userId === userId && previous.ready === ready && previous.error === error
           ? previous
@@ -158,21 +165,21 @@ export function useTimerSync(userId: string | undefined) {
       journal?: TimerJournalEntry[]
     } = {}) {
       if (stopped) return
+      let historyChanged = false
       try {
         let freshTimer: ServerTimer | undefined
-        for (const entry of journal ?? readTimerJournal(userId!)) {
-          if (entry.conflict) continue
+        const batch = (journal ?? readTimerJournal(userId!)).filter((entry) => !entry.conflict)
+        for (const entry of batch) {
           try {
             const timer = await commandFlowtime<ServerTimer>('timer', { ...entry.input }, entry.id)
             if (stopped) return
             removeTimerCommand(entry)
             // Fresh writes are applied below. Replays also need a read for newer remote changes.
             if (entry.id === freshRequestId) freshTimer = timer
-            else if (!readTimerJournal(userId!).some((e) => !e.conflict))
+            else if (entry === batch.at(-1) && !readTimerJournal(userId!).some((e) => !e.conflict))
               applyServerTimer(timer, userId!)
             // Only a command leaving a work segment can add to session history.
-            if (entry.before.phase === 'working')
-              void queryClient.invalidateQueries({ queryKey: queryKeys.sessions(userId) })
+            if (entry.before.phase === 'working') historyChanged = true
           } catch (error) {
             if (stopped) return
             if (!isTimerConflict(error)) throw error
@@ -187,21 +194,20 @@ export function useTimerSync(userId: string | undefined) {
         const timer = freshTimer ?? (await readFlowtime<ServerTimer>('timer'))
         if (stopped) return
         calibrateServerClock(timer.server_time)
-        if (timer.revision !== useTimerStore.getState().syncRevision)
-          void queryClient.invalidateQueries({ queryKey: queryKeys.sessions(userId) })
+        const current = useTimerStore.getState()
+        if (timer.revision !== current.syncRevision) historyChanged = true
         if (!ready) {
-          const local = useTimerStore.getState()
           if (
-            local.syncPending &&
+            current.syncPending &&
             !readTimerJournal(userId!).length &&
-            local.ownerUserId === userId &&
-            local.startedAt
+            current.ownerUserId === userId &&
+            current.startedAt
           ) {
             const before = serializeTimer()
             const id = crypto.randomUUID()
             const input = {
               action: 'stop_work' as const,
-              expected_revision: local.syncRevision,
+              expected_revision: current.syncRevision,
               next_revision: crypto.randomUUID(),
               occurred_at: new Date().toISOString(),
             }
@@ -222,7 +228,12 @@ export function useTimerSync(userId: string | undefined) {
           }
         }
         const remaining = readTimerJournal(userId!)
-        if (!remaining.some((e) => !e.conflict)) applyServerTimer(timer, userId!)
+        // Unchanged polls still calibrate time. Skip rebuilding the same validated snapshot.
+        if (
+          (!ready || current.syncPending || current.syncRevision !== timer.revision) &&
+          !remaining.some((e) => !e.conflict)
+        )
+          applyServerTimer(timer, userId!)
         ready = true
         updateStatus(null, remaining)
         if (useTimerCommandStatus.getState().error) useTimerCommandStatus.setState({ error: null })
@@ -238,6 +249,10 @@ export function useTimerSync(userId: string | undefined) {
           useTimerCommandStatus.setState({ error: message })
           setStatus({ userId, ready: false, error: storageError })
         }
+      } finally {
+        // One refresh per replay batch, including when a later write failed.
+        if (!stopped && historyChanged)
+          void queryClient.invalidateQueries({ queryKey: queryKeys.sessions(userId) })
       }
     }
     const queue = createTimerCommandQueue(refresh)

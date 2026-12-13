@@ -5,6 +5,13 @@ import { DEFAULT_NEUTRAL_COLOR, EMPTY_HEATMAP_COLOR } from '@/lib/colors'
 import { formatDuration } from '@/lib/formatting'
 import type { HeatmapDay } from '@/types'
 
+const tooltipDate = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: 'UTC',
+})
+
 interface HeatmapGridProps {
   data: HeatmapDay[]
   selectedDate?: string | null
@@ -293,14 +300,7 @@ export const HeatmapGrid = memo(function HeatmapGrid({
           style={{ left: tooltipPosition.left, top: tooltipPosition.top }}
         >
           <p className="flex justify-between gap-2 font-medium">
-            <span>
-              {new Date(tooltip.date + 'T00:00:00Z').toLocaleDateString('en-US', {
-                month: 'short',
-                day: 'numeric',
-                year: 'numeric',
-                timeZone: 'UTC',
-              })}
-            </span>
+            <span>{tooltipDate.format(Date.parse(tooltip.date))}</span>
             {formatDuration(tooltip.totalSeconds)}
           </p>
 

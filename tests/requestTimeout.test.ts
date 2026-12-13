@@ -44,3 +44,23 @@ test('successful requests clear their deadline and preserve errors without retry
   )
   assert.equal(calls, 1)
 })
+
+test('abandoned reads release the deadline and skip subsequent page requests', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const parent = new AbortController()
+  let reads = 0
+  let received!: AbortSignal
+  const read = (signal: AbortSignal) => {
+    reads++
+    received = signal
+    return new Promise<never>(() => {})
+  }
+  const result = withRequestTimeout(read, parent.signal)
+  await Promise.resolve()
+  parent.abort()
+  await assert.rejects(result, { name: 'AbortError' })
+  assert.equal(received.aborted, true)
+  await assert.rejects(withRequestTimeout(read, parent.signal), { name: 'AbortError' })
+  t.mock.timers.tick(15000)
+  assert.equal(reads, 1)
+})

@@ -32,6 +32,7 @@ export function splitSessionTime(session: TimedSession, unit: 'day' | 'hour') {
 }
 
 export function workSecondsInDateRange(session: TimedSession, from: Date | null, to: Date | null) {
+  if (!from && !to) return session.work_seconds
   const a = Date.parse(session.started_at),
     b = Date.parse(session.ended_at)
   const start = from?.getTime() ?? -Infinity,

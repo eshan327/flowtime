@@ -11,12 +11,12 @@ export function useCategories() {
   const refetchInterval = usePollingInterval(120_000)
   const query = useQuery({
     queryKey: queryKeys.categories(user?.id),
-    queryFn: () => readAllFlowtime<Category>('categories'),
+    queryFn: ({ signal }) => readAllFlowtime<Category>('categories', {}, signal),
     enabled: !!user,
     staleTime: 60_000,
     refetchInterval,
-    refetchOnWindowFocus: 'always',
-    refetchOnReconnect: 'always',
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
   })
   const invalidate = () =>
     Promise.all([

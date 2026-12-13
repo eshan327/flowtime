@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
+import { predictTimer } from '../src/features/timer/lib/timerCommands.ts'
+import { resolveTimerTask } from '../src/features/timer/lib/timerTask.ts'
 
 const stored = new Map([
   [
@@ -40,25 +42,44 @@ hooks.deregister()
 
 test('timer actions persist, ticks do not, and reload preserves the session and work snapshot', async (t) => {
   t.mock.method(Date, 'now', () => 1760000000000)
-  timer.getState().setSelectedTask('task', 'user')
-  timer.getState().startWork('user')
-  timer.setState({ startedAt: new Date(Date.now() - 120000) })
-  const id = timer.getState().sessionId
+  const id = crypto.randomUUID()
+  timer.setState({
+    ownerUserId: 'user',
+    sessionId: id,
+    selectedTaskId: 'task',
+    phase: 'working',
+    startedAt: new Date(Date.now() - 120000),
+  })
   const count = writes
-  timer.getState().setWorkSeconds(120)
-  timer.getState().clearUnavailableTask([])
+  timer.setState({ workSeconds: 120 })
   assert.equal(writes, count)
-  assert.equal(timer.getState().selectedTaskId, 'task')
   await timer.persist.rehydrate()
-  assert.equal(timer.getState().sessionId, id)
-  assert.ok(timer.getState().workSeconds >= 120)
-  timer.getState().stopWork({ breakDivisor: 5 })
+  const restored = timer.getState()
+  assert.equal(restored.sessionId, id)
+  assert.equal(restored.workSeconds, 120)
+  assert.equal(resolveTimerTask(restored, undefined)?.id, 'task')
+  const { state } = predictTimer(
+    JSON.parse(JSON.stringify(restored)),
+    {
+      action: 'stop_work',
+      expected_revision: null,
+      next_revision: crypto.randomUUID(),
+      occurred_at: new Date(Date.now()).toISOString(),
+    },
+    null,
+    { breakDivisor: 5, focusModeLock: false }
+  )
+  timer.setState({
+    phase: state.phase,
+    breakTotal: state.breakTotal,
+    workSeconds: state.workSeconds,
+    breakEndAt: new Date(state.breakEndAt!),
+  })
   const saved = JSON.parse(stored.get('flowtime-timer-state')!).state
   assert.equal(saved.phase, 'breaking')
   assert.equal(saved.breakTotal, 24)
   assert.equal(saved.workSeconds, 120)
-  timer.getState().clearUnavailableTask([])
-  assert.equal(timer.getState().selectedTaskId, null)
+  assert.equal(resolveTimerTask(timer.getState(), undefined), null)
   timer.getState().clearUserState()
   assert.equal(timer.getState().ownerUserId, null)
   assert.equal(timer.getState().sessionId, null)

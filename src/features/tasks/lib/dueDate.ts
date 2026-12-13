@@ -1,27 +1,37 @@
+// Deadlines are calendar dates. Format UTC midnight so they stay fixed when the device changes zones.
+const short = new Intl.DateTimeFormat(undefined, {
+  timeZone: 'UTC',
+  month: 'short',
+  day: 'numeric',
+})
+const withYear = new Intl.DateTimeFormat(undefined, {
+  timeZone: 'UTC',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+})
+const full = new Intl.DateTimeFormat(undefined, { timeZone: 'UTC', dateStyle: 'full' })
+
 export function formatTaskDueDate(value: string, now = new Date()) {
-  // Parse as a local calendar date so UTC offsets never move the deadline a day.
-  const date = new Date(`${value}T00:00:00`)
-  const today = new Date(now)
-  today.setHours(0, 0, 0, 0)
-  const tomorrow = new Date(today)
-  tomorrow.setDate(tomorrow.getDate() + 1)
-  const isOverdue = date < today
-  const isToday = date.getTime() === today.getTime()
-  const shortDate = date.toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    ...(date.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}),
-  })
+  const stamp = Date.parse(value)
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
+  const isOverdue = stamp < today
+  const isToday = stamp === today
+  const isTomorrow = stamp === today + 86_400_000
+  const shortDate =
+    isToday || isTomorrow
+      ? ''
+      : (Number(value.slice(0, 4)) === now.getFullYear() ? short : withYear).format(stamp)
 
   return {
     label: isOverdue
       ? `Overdue · ${shortDate}`
       : isToday
         ? 'Due today'
-        : date.getTime() === tomorrow.getTime()
+        : isTomorrow
           ? 'Due tomorrow'
           : `Due ${shortDate}`,
-    fullDate: date.toLocaleDateString(undefined, { dateStyle: 'full' }),
+    fullDate: full.format(stamp),
     isOverdue,
     isToday,
   }

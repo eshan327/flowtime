@@ -1,4 +1,4 @@
-export function startVisiblePolling(refresh: () => void, delay: number) {
+export function startVisiblePolling(refresh: () => void, delay: number, resumeAfter = 0) {
   let interval: number | undefined
   let lastRefresh = -Infinity
   const pause = () => {
@@ -10,13 +10,14 @@ export function startVisiblePolling(refresh: () => void, delay: number) {
     lastRefresh = performance.now()
     refresh()
   }
-  const resume = () => {
+  const resume = (event?: Event) => {
     // A single navigation can fire pageshow, visibilitychange and focus together.
     if (document.visibilityState !== 'visible' || navigator.onLine === false) return pause()
-    if (interval !== undefined && performance.now() - lastRefresh < 1000) return
+    const elapsed = performance.now() - lastRefresh
+    if (interval !== undefined && elapsed < Math.max(1000, resumeAfter)) return
     pause()
     interval = window.setInterval(poll, delay)
-    poll()
+    if (event?.type === 'online' || elapsed >= resumeAfter) poll()
   }
   document.addEventListener('visibilitychange', resume)
   window.addEventListener('pageshow', resume)

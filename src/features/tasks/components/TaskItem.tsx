@@ -230,7 +230,7 @@ export function TaskItem({
   }
 
   return (
-    <div className="relative">
+    <div className="relative [content-visibility:auto] [contain-intrinsic-block-size:auto_64px]">
       {showDueDate ? (
         <TaskDueDateModal
           task={task}

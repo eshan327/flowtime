@@ -51,15 +51,10 @@ export function SessionLog({
   )
   const [page, setPage] = useState(1)
 
-  const sortedSessions = useMemo(
-    () => [...sessions].sort((a, b) => b.started_at.localeCompare(a.started_at)),
-    [sessions]
-  )
-
-  const totalPages = Math.max(1, Math.ceil(sortedSessions.length / pageSize))
+  const totalPages = Math.max(1, Math.ceil(sessions.length / pageSize))
   const activePage = Math.min(page, totalPages)
 
-  if (sortedSessions.length === 0) {
+  if (sessions.length === 0) {
     return (
       <p
         aria-live="polite"
@@ -71,19 +66,19 @@ export function SessionLog({
   }
 
   const pageStart = (activePage - 1) * pageSize
-  const pageSessions = sortedSessions.slice(pageStart, pageStart + pageSize)
+  const pageSessions = sessions.slice(pageStart, pageStart + pageSize)
+  const starts = pageSessions.map((session) =>
+    Date.parse(getDisplayStart(session, focusRange?.from))
+  )
+  const dates = starts.map((start) => date.format(start))
 
   return (
     <div>
       <div className="rounded-xl border border-surface-border">
         {pageSessions.map((session, index) => {
           const snapshot = snapshotSession(session)
-          const displayStart = getDisplayStart(session, focusRange?.from)
-          const dateLabel = date.format(Date.parse(displayStart))
-          const showDateHeader =
-            index === 0 ||
-            date.format(Date.parse(getDisplayStart(pageSessions[index - 1], focusRange?.from))) !==
-              dateLabel
+          const dateLabel = dates[index]
+          const showDateHeader = index === 0 || dates[index - 1] !== dateLabel
 
           return (
             <div key={session.id} className="border-b border-surface-border-subtle last:border-b-0">
@@ -107,7 +102,7 @@ export function SessionLog({
               )}
               <div className="session-grid grid max-tablet:grid-cols-[minmax(0,1fr)_auto_36px] max-tablet:gap-x-2 gap-y-1 py-3 text-sm transition-colors hover:bg-surface-hover/20 tablet:py-1.5">
                 <p className="text-xs tabular-nums text-ink-secondary max-tablet:col-span-2 sm:text-sm">
-                  {time.format(Date.parse(displayStart))}
+                  {time.format(starts[index])}
                 </p>
                 <p className="min-w-0 break-words font-medium text-ink-primary max-tablet:col-span-3 max-tablet:text-base">
                   {snapshot.taskNameSnapshot ?? 'No task'}

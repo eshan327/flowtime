@@ -35,15 +35,19 @@ export interface FocusSummary {
   by_hour: FocusDay[]
   next_cursor: Json | null
 }
-export async function fetchFocusSummary(input: Record<string, unknown>) {
+export async function fetchFocusSummary(input: Record<string, unknown>, signal?: AbortSignal) {
   let summary: FocusSummary | null = null,
     cursor: Json | null = null
   do {
-    const page: FocusSummary = await readFlowtime<FocusSummary>('summary', {
-      ...input,
-      limit: 100,
-      ...(cursor ? { cursor } : {}),
-    })
+    const page: FocusSummary = await readFlowtime<FocusSummary>(
+      'summary',
+      {
+        ...input,
+        limit: 100,
+        ...(cursor ? { cursor } : {}),
+      },
+      signal
+    )
     if (!summary) summary = page
     else {
       summary.by_task_snapshot.push(...page.by_task_snapshot)
@@ -53,4 +57,23 @@ export async function fetchFocusSummary(input: Record<string, unknown>) {
     cursor = page.next_cursor
   } while (cursor)
   return summary!
+}
+
+// Summary pages share one cursor for days, categories and tasks. A short day page
+// finishes the heatmap even if more task breakdown pages are available.
+export async function fetchActivityDays(input: Record<string, unknown>, signal?: AbortSignal) {
+  const days: FocusDay[] = []
+  let cursor: Json | null = null
+  const limit = 100
+  do {
+    const page: FocusSummary = await readFlowtime<FocusSummary>(
+      'summary',
+      { ...input, limit, ...(cursor ? { cursor } : {}) },
+      signal
+    )
+    days.push(...page.by_day)
+    if (page.by_day.length < limit) break
+    cursor = page.next_cursor
+  } while (cursor)
+  return days
 }

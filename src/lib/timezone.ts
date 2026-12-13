@@ -1,22 +1,30 @@
+// Bound Intl objects to the current account's zone, even after multiple settings changes.
+function zoneFormatter(options: Intl.DateTimeFormatOptions) {
+  let zone: string | undefined
+  let formatter: Intl.DateTimeFormat | undefined
+  return (timezone: string) => {
+    if (!formatter || zone !== timezone) {
+      formatter = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, ...options })
+      zone = timezone
+    }
+    return formatter
+  }
+}
+const dateFormat = zoneFormatter({ year: 'numeric', month: '2-digit', day: '2-digit' })
+const dateTimeFormat = zoneFormatter({
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+})
 export function dateKeyInZone(date: Date, timezone: string) {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(date)
+  return dateFormat(timezone).format(date)
 }
 export function zonedInput(iso: string, timezone: string) {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(new Date(iso))
+  const parts = dateTimeFormat(timezone).formatToParts(new Date(iso))
   const p = Object.fromEntries(parts.map((x) => [x.type, x.value]))
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}`
 }

@@ -37,7 +37,7 @@ export function sanitizeChimeId(value: string | null | undefined): ChimeOptionId
 }
 
 export function sanitizeSettings(value: Record<string, unknown>) {
-  let timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  let timezone: string | undefined
   if (typeof value.timezone === 'string') {
     try {
       timezone = new Intl.DateTimeFormat('en', { timeZone: value.timezone }).resolvedOptions()
@@ -47,7 +47,7 @@ export function sanitizeSettings(value: Record<string, unknown>) {
     }
   }
   return {
-    timezone,
+    timezone: timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
     breakDivisor: sanitizeBreakDivisor(
       typeof value.breakDivisor === 'number' ? value.breakDivisor : DEFAULT_SETTINGS.breakDivisor
     ),
@@ -102,7 +102,8 @@ export const useTimerSettingsStore = create<TimerSettingsState>()(
       clearUserState: () =>
         set({ ...sanitizeSettings({}), ownerUserId: null, syncRevision: null, syncPending: false }),
       initializeForUser: (userId) => {
-        if (get().ownerUserId && get().ownerUserId !== userId) get().clearUserState()
+        if (get().ownerUserId === userId) return
+        if (get().ownerUserId) get().clearUserState()
         set({ ownerUserId: userId })
       },
     }),

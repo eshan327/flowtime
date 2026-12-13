@@ -3,21 +3,10 @@ import { useSessionSave } from '@/features/sessions/hooks/useSessionSave'
 import {
   getQueuedSessionCount,
   getQueuedSessions,
-  queueSession,
   removeQueuedSession,
 } from '@/features/sessions/lib/sessionOutbox'
-import type { SessionSnapshotInput } from '@/lib/sessionSnapshot'
 
-export interface TimerSessionSavePayload {
-  id?: string
-  user_id: string
-  task_id: string | null
-  work_seconds: number
-  break_seconds: number
-  started_at: string
-  ended_at: string
-}
-
+// Drain sessions left by older clients. New timer actions use the command journal.
 interface UseTimerSessionPipelineOptions {
   userId?: string
 }
@@ -35,42 +24,10 @@ export function useTimerSessionPipeline({ userId }: UseTimerSessionPipelineOptio
     if (count === 0) setLastSaveQueued(false)
   }, [userId])
 
-  const saveTimerSession = useCallback(
-    async (payload: TimerSessionSavePayload, snapshot: SessionSnapshotInput) => {
-      const pendingSession = {
-        ...payload,
-        id: payload.id ?? crypto.randomUUID(),
-        notes: null,
-        snapshot,
-      }
-
-      let wasQueued = false
-      try {
-        wasQueued = await queueSession(pendingSession)
-        setOutboxError(null)
-        await refreshQueuedSessionCount()
-      } catch (error) {
-        setOutboxError(error)
-      }
-
-      try {
-        await mutateSession(pendingSession)
-        if (wasQueued) {
-          await removeQueuedSession(pendingSession.id)
-          await refreshQueuedSessionCount()
-        }
-        setLastSaveQueued(false)
-      } catch (error) {
-        setLastSaveQueued(wasQueued)
-        throw error
-      }
-    },
-    [mutateSession, refreshQueuedSessionCount]
-  )
-
   const flushQueuedSessions = useCallback(async () => {
     if (!userId) return false
     const queuedSessions = await getQueuedSessions(userId)
+    setOutboxError(null)
     setQueuedSessionCount(queuedSessions.length)
     if (!queuedSessions.length) {
       setLastSaveQueued(false)
@@ -131,12 +88,10 @@ export function useTimerSessionPipeline({ userId }: UseTimerSessionPipelineOptio
 
   return {
     saveSession,
-    saveTimerSession,
     retryLastSessionSave,
     queuedSessionCount,
     lastSaveQueued,
     outboxError,
-    isSavingSession: saveSession.isPending,
   }
 }
 

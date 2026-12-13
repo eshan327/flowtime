@@ -42,7 +42,9 @@ export function useTimerSettingsSync(userId: string | undefined) {
         const { data, error } = await withRequestTimeout((signal) =>
           supabase
             .from('user_settings')
-            .select('*')
+            .select(
+              'timezone,break_divisor,chime_enabled,chime_id,focus_mode_lock,shortcuts_enabled,revision'
+            )
             .eq('user_id', userId)
             .abortSignal(signal)
             .maybeSingle()
@@ -96,13 +98,18 @@ export function useTimerSettingsSync(userId: string | undefined) {
     const unsubscribe = useTimerSettingsStore.subscribe((state, previous) => {
       if (applying || state.ownerUserId !== userId) return
       if (
-        JSON.stringify(sanitizeSettings({ ...state })) ===
-        JSON.stringify(sanitizeSettings({ ...previous }))
+        !state.syncPending ||
+        (state.timezone === previous.timezone &&
+          state.breakDivisor === previous.breakDivisor &&
+          state.chimeEnabled === previous.chimeEnabled &&
+          state.chimeId === previous.chimeId &&
+          state.focusModeLock === previous.focusModeLock &&
+          state.shortcutsEnabled === previous.shortcutsEnabled)
       )
         return
       void controller.sync()
     })
-    const polling = startVisiblePolling(controller.sync, 180_000)
+    const polling = startVisiblePolling(controller.sync, 180_000, 30_000)
     return () => {
       controller.stop()
       unsubscribe()

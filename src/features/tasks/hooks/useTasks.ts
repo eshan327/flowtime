@@ -24,15 +24,16 @@ export function useTasks(status: 'active' | 'all' = 'active') {
   const tasksQuery = useQuery({
     queryKey: status === 'active' ? key : [...key, 'all'],
     staleTime: 60_000,
-    queryFn: () => readAllFlowtime<TaskWithCategory>('tasks', { status }),
+    queryFn: ({ signal }) => readAllFlowtime<TaskWithCategory>('tasks', { status }, signal),
     enabled: !!user,
     refetchInterval,
-    refetchOnWindowFocus: 'always',
-    refetchOnReconnect: 'always',
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
   })
+  const invalidateTasks = () => client.invalidateQueries({ queryKey: queryKeys.tasks(user?.id) })
   const invalidate = () =>
     Promise.all([
-      client.invalidateQueries({ queryKey: queryKeys.tasks(user?.id) }),
+      invalidateTasks(),
       client.invalidateQueries({ queryKey: queryKeys.sessions(user?.id) }),
     ])
   const mutate = async (operation: Record<string, unknown>) => {
@@ -59,7 +60,7 @@ export function useTasks(status: 'active' | 'all' = 'active') {
         category_id: categoryId,
         ...(dueDate ? { due_date: dueDate } : {}),
       }),
-    onSuccess: invalidate,
+    onSuccess: invalidateTasks,
   })
   const updateTask = useMutation({
     mutationFn: ({ id, categoryId, completedAt, ...changes }: TaskUpdate) =>
@@ -79,7 +80,7 @@ export function useTasks(status: 'active' | 'all' = 'active') {
   const reorderTask = useMutation({
     mutationFn: ({ id, newPosition }: { id: string; newPosition: number }) =>
       mutate({ action: 'reorder', id, position: newPosition }).then(() => undefined),
-    onSuccess: invalidate,
+    onSuccess: invalidateTasks,
   })
   const { activeTasks, completedTasks } = useMemo(() => {
     const tasks = tasksQuery.data ?? []
