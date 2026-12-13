@@ -141,6 +141,7 @@ const { useTimerSync, retryTimerCommands, sendTimerCommand, useTimerCommandStatu
   await import('../src/features/timer/hooks/useTimerSync.ts')
 const { useTimerStore, createInitialTimerState } =
   await import('../src/features/timer/stores/timerStore.ts')
+const { useTimerSettingsStore } = await import('../src/features/timer/stores/timerSettingsStore.ts')
 const { predictTimer, readTimerJournal } =
   await import('../src/features/timer/lib/timerCommands.ts')
 const { useTimerSettingsSync } = await import('../src/features/timer/hooks/useTimerSettingsSync.ts')
@@ -203,8 +204,10 @@ test('temporary API errors keep the same request retryable while real conflicts 
     const pending = readTimerJournal(userId)
     assert.equal(pending.length, 1)
     assert.equal(pending[0].conflict, undefined)
+    assert.equal(useTimerCommandStatus.getState().pending, 1)
     failure = undefined
     await retryTimerCommands()
+    assert.equal(useTimerCommandStatus.getState().pending, 0)
     assert.equal(useTimerCommandStatus.getState().error, null)
     assert.equal(commands.length, 2, JSON.stringify(readTimerJournal(userId)))
     assert.equal(commands[0].id, commands[1].id)
@@ -213,8 +216,46 @@ test('temporary API errors keep the same request retryable while real conflicts 
     failure = { code: '40001', message: 'Timer changed on another device.' }
     await sendTimerCommand('stop_work')
     assert.equal(readTimerJournal(userId)[0].conflict, 'Timer changed on another device.')
+    assert.equal(useTimerCommandStatus.getState().conflicts.length, 1)
     assert.equal(useTimerStore.getState().phase, 'working')
   } finally {
+    cleanup()
+  }
+})
+
+test('reselecting the current task skips both the timer read and write', async () => {
+  const cleanup = mount()
+  try {
+    await retryTimerCommands()
+    const before = reads
+    await sendTimerCommand('select_task', taskId)
+    assert.equal(reads, before)
+    assert.equal(commands.length, 0)
+  } finally {
+    cleanup()
+  }
+})
+
+test('a successful task switch never publishes a retry notice, even during the write', async () => {
+  const cleanup = mount()
+  const updates: number[] = []
+  const unsubscribe = useTimerCommandStatus.subscribe((state) => updates.push(state.pending))
+  try {
+    remote.state.selectedTaskId = crypto.randomUUID()
+    remote.state.phase = 'working'
+    remote.state.startedAt = new Date(Date.now() - 60_000).toISOString()
+    remote.state.sessionId = crypto.randomUUID()
+    useTimerSettingsStore.setState({ focusModeLock: false })
+    await retryTimerCommands()
+    await sendTimerCommand('select_task', taskId)
+    assert.equal(commands.length, 1)
+    assert.equal(useTimerStore.getState().selectedTaskId, taskId)
+    assert.equal(useTimerStore.getState().phase, 'working')
+    assert.deepEqual(updates, [])
+    assert.equal(readTimerJournal(userId).length, 0)
+  } finally {
+    useTimerSettingsStore.setState({ focusModeLock: true })
+    unsubscribe()
     cleanup()
   }
 })

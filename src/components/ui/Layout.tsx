@@ -126,6 +126,12 @@ function UserAvatar({
   )
 }
 
+// Isolate deadline updates from navigation and the session context provider.
+function TimerEffects({ enabled }: { enabled: boolean }) {
+  useTimer(enabled)
+  return null
+}
+
 export function Layout({ children }: { children: ReactNode }) {
   const { user, timerReady, settingsSyncError } = useUser()
   const { pathname } = useLocation()
@@ -133,7 +139,6 @@ export function Layout({ children }: { children: ReactNode }) {
     window.scrollTo(0, 0)
   }, [pathname])
   const settingsPending = useTimerSettingsStore((state) => state.syncPending)
-  useTimer(timerReady)
   const sessions = useTimerSessionPipeline({ userId: user?.id })
   const [isAuthPending, setIsAuthPending] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
@@ -264,6 +269,7 @@ export function Layout({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-svh text-ink-primary">
+      <TimerEffects enabled={timerReady} />
       <div className="flex min-h-svh md:flex-row">
         <aside className="hidden border-r border-surface-border-subtle bg-surface-sidebar px-3 py-6 [@media(max-height:480px)]:py-2 md:sticky md:top-0 md:flex md:h-dvh md:w-[212px] lg:w-[256px] md:shrink-0 md:flex-col md:self-start md:overflow-y-auto">
           <div className="flex items-center gap-3 px-3 text-ink-primary">

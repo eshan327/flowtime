@@ -150,19 +150,25 @@ export function useTimerSync(userId: string | undefined) {
           : { userId, ready, error }
       )
     }
-    async function refresh(freshRequestId?: string) {
+    async function refresh({
+      freshRequestId,
+      journal,
+    }: {
+      freshRequestId?: string
+      journal?: TimerJournalEntry[]
+    } = {}) {
       if (stopped) return
       try {
-        const journal = readTimerJournal(userId!)
         let freshTimer: ServerTimer | undefined
-        for (const entry of journal) {
+        for (const entry of journal ?? readTimerJournal(userId!)) {
           if (entry.conflict) continue
           try {
             const timer = await commandFlowtime<ServerTimer>('timer', { ...entry.input }, entry.id)
             if (stopped) return
-            if (entry.id === freshRequestId) freshTimer = timer
             removeTimerCommand(entry)
-            if (!readTimerJournal(userId!).some((e) => !e.conflict))
+            // Fresh writes are applied below. Replays also need a read for newer remote changes.
+            if (entry.id === freshRequestId) freshTimer = timer
+            else if (!readTimerJournal(userId!).some((e) => !e.conflict))
               applyServerTimer(timer, userId!)
             // Only a command leaving a work segment can add to session history.
             if (entry.before.phase === 'working')
@@ -241,8 +247,11 @@ export function useTimerSync(userId: string | undefined) {
       send: (action: TimerAction, taskId?: string | null, expectedRevision?: string | null) =>
         queue.send(async () => {
           if (stopped) return
+          // Compare after earlier clicks have settled so a quick A → B → A is preserved.
+          if (action === 'select_task' && taskId === useTimerStore.getState().selectedTaskId) return
           // Refresh before a new online action so ChatGPT changes do not use a stale revision.
-          if (!readTimerJournal(userId!).some((entry) => !entry.conflict)) await refresh()
+          const journal = readTimerJournal(userId!)
+          if (!journal.some((entry) => !entry.conflict)) await refresh({ journal })
           if (stopped) return
           // Automatic expiry belongs to the observed timer, never a newer run.
           if (
@@ -309,9 +318,10 @@ export function useTimerSync(userId: string | undefined) {
             userId!,
             true
           )
-          useTimerCommandStatus.setState({ error: null })
-          updateStatus()
-          await refresh(entry.id)
+          // Persist immediately, but only show recovery for actions left after a sync attempt.
+          if (useTimerCommandStatus.getState().error)
+            useTimerCommandStatus.setState({ error: null })
+          await refresh({ freshRequestId: entry.id })
         }),
     }
     active = controller
