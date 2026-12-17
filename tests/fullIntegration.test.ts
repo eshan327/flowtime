@@ -77,6 +77,8 @@ test('expanded operations enforce consent, client/audience ownership, revocation
   await claims(owner, true, { client_id: crypto.randomUUID() })
   await assert.rejects(read('tasks'), /Untrusted/)
   await claims()
+  // Removed clients must still be revocable without a loaded permissions list.
+  await db.query('select public.flowtime_access($1,false)', [crypto.randomUUID()])
   await db.query('select public.flowtime_access($1,false)', [client])
   await claims(owner, true)
   await assert.rejects(
@@ -198,6 +200,11 @@ test('timer switching is atomic, keeps continuous earned breaks, retries exactly
   const stopId = crypto.randomUUID()
   const stopped = await command('timer', stop, stopId)
   assert.equal(stopped.state.breakTotal, 25)
+  const expired = await read('timer')
+  assert.equal(expired.state.phase, 'done')
+  assert.equal(expired.snapshot.phase, 'done')
+  assert.equal(expired.revision, stopped.revision)
+  assert.equal(expired.state.breakEndAt, null)
   assert.deepEqual(await command('timer', stop, stopId), stopped)
   const sessions = (await read('sessions')).items
   assert.equal(sessions.length, 2)
@@ -523,4 +530,172 @@ test('empty Trash requires browser confirmation, isolates users and preserves su
   assert.equal(kept.task_name_snapshot, snapshot)
   await claims(other)
   assert.equal((await read('tasks', { trash: 'only' })).items[0].id, otherTask)
+})
+
+const manual = (id = crypto.randomUUID()) => ({
+  action: 'create',
+  id,
+  started_at: '2025-01-01T23:30:00Z',
+  ended_at: '2025-01-02T00:30:00Z',
+  work_seconds: 3001,
+})
+
+test('basic connections cannot see or edit trashed tasks through other routes', async (t) => {
+  const { db, command, claims, read } = await setup()
+  t.after(() => db.close())
+  const task = crypto.randomUUID(),
+    cat = crypto.randomUUID(),
+    solo = crypto.randomUUID()
+  await command('categories', {
+    operations: [{ action: 'create', id: cat, name: 'Private course' }],
+  })
+  await command('tasks', {
+    operations: [
+      { action: 'create', id: task, category_id: cat, name: 'Study', notes: 'Private' },
+      { action: 'create', id: solo, name: 'Other' },
+    ],
+  })
+  await command('sessions', { operations: [{ ...manual(), task_id: task }] })
+  await command('tasks', { operations: [{ action: 'trash', id: solo }] })
+  await command('categories', { operations: [{ action: 'trash', id: cat }] })
+  await claims(owner, true)
+  assert.deepEqual((await db.query('select id from public.categories')).rows, [])
+  assert.deepEqual((await db.query('select id from public.tasks')).rows, [])
+  for (const id of [task, solo])
+    await assert.rejects(
+      command('legacy_tasks', { operations: [{ action: 'update', id, name: 'Changed' }] }),
+      /Task not found/
+    )
+  const saved = (await read('sessions')).items[0]
+  assert.equal(saved.tasks, null)
+  assert.equal(saved.task_name_snapshot, 'Study')
+  await claims()
+  assert.equal((await read('tasks', { trash: 'only' })).items.length, 2)
+})
+
+test('account deletion removes owned records without recreating revisions or retaining orphans', async (t) => {
+  const { db, claims, command } = await setup()
+  t.after(() => db.close())
+  for (const user of [owner, other]) {
+    await claims(user)
+    const cat = crypto.randomUUID()
+    await command('categories', { operations: [{ action: 'create', id: cat, name: 'Example' }] })
+    await command('tasks', {
+      operations: [{ action: 'create', id: crypto.randomUUID(), category_id: cat, name: 'Study' }],
+    })
+    if (user === owner) await command('sessions', { operations: [manual()] })
+    await db.exec('reset role')
+    await db.query('delete from auth.users where id=$1', [user])
+    for (const table of [
+      'tasks',
+      'categories',
+      'sessions',
+      'private.flowtime_revisions',
+      'private.flowtime_commands',
+    ]) {
+      assert.deepEqual(
+        (await db.query('select 1 from ' + table + ' where user_id=$1', [user])).rows,
+        [],
+        table
+      )
+    }
+  }
+})
+
+test('empty Trash rejects stale review and redacts deleted notes even on exact retries', async (t) => {
+  const { db, command, read } = await setup()
+  t.after(() => db.close())
+  const id = crypto.randomUUID(),
+    request = crypto.randomUUID()
+  await command('tasks', {
+    operations: [{ action: 'create', id, name: 'Example', notes: 'Private note' }],
+  })
+  const before = await read('revisions')
+  const trash = { operations: [{ action: 'trash', id }] }
+  await command('tasks', trash, request)
+  await assert.rejects(
+    command('empty_trash', { confirmed: true, expected_revisions: before }),
+    /History changed/
+  )
+  assert.equal((await read('tasks', { trash: 'only' })).items.length, 1)
+  await command('empty_trash', { confirmed: true, expected_revisions: await read('revisions') })
+  await assert.rejects(command('tasks', trash, request), /permanently deleted/)
+  await db.exec('reset role')
+  assert.deepEqual(
+    (
+      await db.query(
+        "select 1 from private.flowtime_commands where input::text like '%Private note%' or result::text like '%Private note%'"
+      )
+    ).rows,
+    []
+  )
+})
+
+test('recovery checks history and timer versions in the write transaction and retries once', async (t) => {
+  const { db, read, command, claims } = await setup()
+  t.after(() => db.close())
+  const input = {
+    operations: [manual()],
+    expected_revisions: await read('revisions'),
+    expected_timer_revision: null,
+  }
+  await command('timer', { action: 'select_task', task_id: null, expected_revision: null })
+  await assert.rejects(command('recover_sessions', input), /Timer changed/)
+  const checked = { ...input, expected_timer_revision: (await read('timer')).revision }
+  await command('sessions', { operations: [manual()] })
+  await assert.rejects(command('recover_sessions', checked), /History changed/)
+  const fresh = {
+    ...checked,
+    operations: [{ ...manual(), started_at: '2025-01-03T00:00Z', ended_at: '2025-01-03T01:00Z' }],
+    expected_revisions: await read('revisions'),
+  }
+  const request = crypto.randomUUID()
+  const saved = await command('recover_sessions', fresh, request)
+  assert.deepEqual(await command('recover_sessions', fresh, request), saved)
+  assert.equal((await read('sessions')).total, 2)
+  await db.query('select public.flowtime_access($1,true)', [client])
+  await claims(owner, true)
+  await assert.rejects(command('recover_sessions', fresh), /only in the Flowtime app/)
+  await assert.rejects(command('recover_sessions', fresh, request), /only in the Flowtime app/)
+})
+
+test('paged history preserves the original uncategorized attribution, dates and range totals', async (t) => {
+  const { db, command, read } = await setup()
+  t.after(() => db.close())
+  const task = crypto.randomUUID(),
+    cat = crypto.randomUUID()
+  await command('tasks', { operations: [{ action: 'create', id: task, name: 'Original' }] })
+  const first = manual()
+  await command('sessions', { operations: [{ ...first, task_id: task }] })
+  await command('categories', { operations: [{ action: 'create', id: cat, name: 'New course' }] })
+  await command('tasks', {
+    operations: [{ action: 'update', id: task, category_id: cat, name: 'Renamed' }],
+  })
+  assert.equal((await read('sessions', { query: 'New course' })).items.length, 0)
+  const day = await read('summary', { period: 'day', anchor: '2025-01-02', timezone: 'UTC' })
+  assert.equal(day.work_seconds, 1500)
+  assert.equal(day.by_task_snapshot[0].task_name, 'Original')
+  assert.equal(day.by_task_snapshot[0].category_name, null)
+  for (const filter of [{ from: '2025-02-01T00:00Z' }, { to: '2024-01-01T00:00Z' }]) {
+    const empty = await read('summary', filter)
+    assert.equal(empty.session_count, 0)
+    assert.equal(empty.work_seconds, 0)
+  }
+  await assert.rejects(
+    read('summary', { from: '2025-01-02T00:00Z', to: '2025-01-01T00:00Z' }),
+    /increasing/
+  )
+  const later = { ...manual(), started_at: '2025-01-04T01:00Z', ended_at: '2025-01-04T02:00Z' }
+  await command('sessions', { operations: [later] })
+  const page = {
+    order: 'newest',
+    limit: 1,
+    timezone: 'America/New_York',
+    date_format: 'FMMM/FMDD/YYYY',
+  }
+  const top = await read('sessions', page)
+  assert.equal(top.total, 2)
+  assert.equal(top.items[0].id, later.id)
+  assert.equal((await read('sessions', { ...page, offset: 1 })).items[0].id, first.id)
+  assert.equal((await read('sessions', { ...page, query: '1/3/2025' })).total, 1)
 })

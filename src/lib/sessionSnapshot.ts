@@ -1,4 +1,4 @@
-import type { SessionWithTask, TaskWithCategory } from '@/types'
+import type { SessionWithTask } from '@/types'
 
 export interface SessionSnapshotInput {
   taskIdSnapshot: string | null
@@ -7,26 +7,6 @@ export interface SessionSnapshotInput {
   categoryIdSnapshot: string | null
   categoryNameSnapshot: string | null
   categoryColorSnapshot: string | null
-}
-
-export const EMPTY_SESSION_SNAPSHOT: SessionSnapshotInput = {
-  taskIdSnapshot: null,
-  taskNameSnapshot: null,
-  taskColorSnapshot: null,
-  categoryIdSnapshot: null,
-  categoryNameSnapshot: null,
-  categoryColorSnapshot: null,
-}
-
-export function snapshotTask(task: TaskWithCategory): SessionSnapshotInput {
-  return {
-    taskIdSnapshot: task.id,
-    taskNameSnapshot: task.name,
-    taskColorSnapshot: task.color,
-    categoryIdSnapshot: task.category_id,
-    categoryNameSnapshot: task.categories?.name ?? null,
-    categoryColorSnapshot: task.categories?.color ?? null,
-  }
 }
 
 export function snapshotSession(session: SessionWithTask): SessionSnapshotInput {

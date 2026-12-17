@@ -27,7 +27,7 @@ export function useSessionSave() {
         .select('*')
         .single()
 
-      if (error?.code === '23505') {
+      if (error?.code === '23505' || error?.code === '55000') {
         const { data: existing, error: existingError } = await supabase
           .from('sessions')
           .select('*')
@@ -35,7 +35,15 @@ export function useSessionSave() {
           .eq('user_id', payload.user_id)
           .single()
 
-        if (existingError) throw existingError
+        if (
+          existingError ||
+          !existing ||
+          Date.parse(existing.started_at) !== Date.parse(payload.started_at) ||
+          Date.parse(existing.ended_at) !== Date.parse(payload.ended_at) ||
+          existing.work_seconds !== payload.work_seconds ||
+          existing.break_seconds !== payload.break_seconds
+        )
+          throw error
         return existing as Session
       }
 

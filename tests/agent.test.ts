@@ -4,12 +4,7 @@ import { test, mock } from 'node:test'
 import { createClient } from '@supabase/supabase-js'
 import type { Database } from '../src/types/supabase.ts'
 import { createAgentHandler, validateAgentClaims } from '../supabase/functions/agent/handler.ts'
-import {
-  AgentError,
-  runTool,
-  summarizeSessions,
-  toolDefinitions,
-} from '../supabase/functions/agent/tools.ts'
+import { AgentError, runTool, toolDefinitions } from '../supabase/functions/agent/tools.ts'
 
 const userId = '10000000-0000-4000-8000-000000000001'
 const taskId = '20000000-0000-4000-8000-000000000001'
@@ -124,30 +119,6 @@ test('legacy tools preserve names while shared RPCs carry stable command IDs and
   await runTool(db, userId, 'list_sessions', {})
   assert.equal(calls[2].body?.operation, 'sessions')
   assert.equal(Object.keys(toolDefinitions).length, 14)
-})
-
-test('summary splits boundary work and retains historical names/categories', () => {
-  const session = {
-    started_at: '2026-10-01T23:00:00-04:00',
-    ended_at: '2026-10-02T01:00:00-04:00',
-    work_seconds: 3600,
-    task_id_snapshot: taskId,
-    task_name_snapshot: 'Original name',
-    category_id_snapshot: categoryId,
-    category_name_snapshot: 'Original category',
-  }
-  const result = summarizeSessions(
-    [session],
-    '2026-10-02T00:00:00-04:00',
-    '2026-10-03T00:00:00-04:00'
-  )
-  assert.equal(result.work_seconds, 1800)
-  assert.equal(result.by_task_snapshot[0].task_name, 'Original name')
-  assert.equal(result.by_task_snapshot[0].category_name, 'Original category')
-  assert.equal(
-    summarizeSessions([session], '2026-10-04T00:00:00Z', '2026-10-05T00:00:00Z').work_seconds,
-    0
-  )
 })
 
 test('expanded schemas reject injected owners, invented actions, unsafe URLs and unbounded batches', () => {

@@ -388,3 +388,52 @@ test('idle sync slows down and unchanged polls avoid notifying timer subscribers
     cleanup()
   }
 })
+
+test('a Stop bound to the displayed revision cannot stop a replacement run', async () => {
+  const cleanup = mount()
+  try {
+    await retryTimerCommands()
+    await sendTimerCommand('start_work')
+    const observed = remote.revision
+    remote.revision = crypto.randomUUID()
+    remote.state.runId = crypto.randomUUID()
+    await sendTimerCommand('stop_work', undefined, observed)
+    assert.equal(commands.length, 1)
+    assert.equal(useTimerStore.getState().runId, remote.state.runId)
+    assert.equal(useTimerStore.getState().phase, 'working')
+  } finally {
+    cleanup()
+  }
+})
+test('an offline reload lets the cached owner stop work without waiting for polling', async () => {
+  const prior = Object.getOwnPropertyDescriptor(navigator, 'onLine')
+  Object.defineProperty(navigator, 'onLine', { value: false, configurable: true })
+  const cleanup = mount()
+  try {
+    const revision = crypto.randomUUID()
+    useTimerStore.setState({
+      ownerUserId: userId,
+      phase: 'working',
+      sessionId: revision,
+      syncRevision: revision,
+      startedAt: new Date(Date.now() - 60000),
+    })
+    await retryTimerCommands()
+    assert.equal(status.ready, true)
+    assert.equal(reads, 0)
+    await sendTimerCommand('stop_work', undefined, revision)
+    assert.equal(commands.length, 0)
+    assert.equal(readTimerJournal(userId)[0].input.action, 'stop_work')
+    assert.equal(useTimerCommandStatus.getState().pending, 1)
+    status = { ready: false }
+    useTimerSettingsSync(userId)
+    const stopSettings = effect!()
+    await Promise.resolve()
+    assert.equal(status.ready, true)
+    stopSettings()
+  } finally {
+    cleanup()
+    if (prior) Object.defineProperty(navigator, 'onLine', prior)
+    else Reflect.deleteProperty(navigator, 'onLine')
+  }
+})

@@ -2,7 +2,7 @@ import { useTimerSettingsStore } from '@/features/timer/stores/timerSettingsStor
 import { dateKeyInZone, midnightInZone, shiftDateKey } from '@/lib/timezone'
 import { ManualSessionModal } from '@/features/sessions/components/ManualSessionModal'
 import { Trash } from '@/features/tasks/components/Trash'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   Archive,
   ChevronDown,
@@ -31,10 +31,9 @@ import { useHistorySessions } from '@/features/history/hooks/useHistorySessions'
 import { useCategories } from '@/features/tasks/hooks/useCategories'
 import { useTasks } from '@/features/tasks/hooks/useTasks'
 import { getRangeDatesForAnchor } from '@/lib/dateRange'
-import { workSecondsInDateRange } from '@/lib/sessionTime'
+import { fetchSessionRows } from '@/features/sessions/api/sessionQueries'
 import { getErrorMessage } from '@/lib/errorMessages'
 import { formatDuration } from '@/lib/formatting'
-import { snapshotSession } from '@/lib/sessionSnapshot'
 import type { SessionWithTask, TimeRange } from '@/types'
 
 type HistoryRange = TimeRange | 'all-time' | 'custom'
@@ -234,14 +233,21 @@ export function HistoryPage() {
   const isHistoryWindowValid = historyWindow !== null
   const isAllTimeRange = range === 'all-time'
 
+  const search = sessionSearch.trim()
+  const searching = search.length > 0
   const {
     sessions,
+    pagination,
+    count,
+    focusSeconds: historyFocusSeconds,
     isLoading: sessionsLoading,
     error: sessionsError,
   } = useHistorySessions({
     from: historyWindow?.from ?? null,
     to: historyWindow?.to ?? null,
     enabled: isHistoryWindowValid,
+    search,
+    timezone,
   })
 
   const filteredArchivedCategories = useMemo(() => {
@@ -260,40 +266,12 @@ export function HistoryPage() {
     )
   }, [completedTasks, historyWindow])
 
-  const search = sessionSearch.trim().toLocaleLowerCase()
-  const searching = search.length > 0
-  // Only retain the search index while filtering. Keep fields separate across matches.
-  const searchIndex = useMemo(() => {
-    if (!searching) return null
-    const date = new Intl.DateTimeFormat(undefined, { timeZone: timezone })
-    return sessions.map((session) => {
-      const snapshot = snapshotSession(session)
-      return [
-        snapshot.taskNameSnapshot ?? '',
-        snapshot.categoryNameSnapshot ?? 'Uncategorized',
-        session.notes ?? '',
-        date.format(Date.parse(session.started_at)),
-      ]
-        .join('\u0000')
-        .toLocaleLowerCase()
-    })
-  }, [searching, sessions, timezone])
-  const filteredSessions = useMemo(
-    () => (searchIndex ? sessions.filter((_, i) => searchIndex[i].includes(search)) : sessions),
-    [searchIndex, search, sessions]
-  )
-  const historyFocusSeconds = useMemo(
-    () =>
-      sessions.reduce(
-        (sum, session) =>
-          sum +
-          workSecondsInDateRange(session, historyWindow?.from ?? null, historyWindow?.to ?? null),
-        0
-      ),
-    [sessions, historyWindow]
-  )
-
+  const exportController = useRef<AbortController | null>(null)
+  useEffect(() => () => exportController.current?.abort(), [])
   const handleExport = async (format: SessionExportFormat) => {
+    if (exportController.current) return
+    const controller = new AbortController()
+    exportController.current = controller
     setActiveExportFormat(format)
     setExportError(null)
 
@@ -301,7 +279,11 @@ export function HistoryPage() {
       const exportScope = isAllTimeRange ? 'history' : 'range'
 
       const payload = createSessionExportPayload({
-        sessions,
+        sessions: await fetchSessionRows(
+          historyWindow?.from?.toISOString() ?? null,
+          historyWindow?.to?.toISOString() ?? null,
+          controller.signal
+        ),
         scope: exportScope,
         format,
         range,
@@ -309,10 +291,11 @@ export function HistoryPage() {
         to: exportScope === 'range' ? (historyWindow?.to ?? undefined) : undefined,
       })
 
-      downloadSessionExportFile(payload)
+      if (!controller.signal.aborted) downloadSessionExportFile(payload)
     } catch (error) {
       setExportError(getErrorMessage(error, 'Unable to export sessions right now.'))
     } finally {
+      exportController.current = null
       setActiveExportFormat(null)
     }
   }
@@ -400,11 +383,7 @@ export function HistoryPage() {
           <ActionMenu
             align="left"
             trigger={{
-              disabled:
-                !isHistoryWindowValid ||
-                sessionsLoading ||
-                !!sessionsError ||
-                sessions.length === 0,
+              disabled: !isHistoryWindowValid || sessionsLoading || !!sessionsError || count === 0,
               loading: !!activeExportFormat,
               'aria-label': 'Export sessions',
               title: 'Export all sessions in this range',
@@ -495,7 +474,7 @@ export function HistoryPage() {
 
       <dl className="summary-strip grid grid-cols-[1fr_1.25fr_1fr] divide-x divide-surface-border-subtle py-4 sm:grid-cols-3 sm:py-5">
         {[
-          ['Sessions', sessions.length],
+          ['Sessions', count],
           ['Focus time', formatDuration(historyFocusSeconds)],
           ['Tasks completed', filteredCompletedTasks.length],
         ].map(([label, value]) => (
@@ -535,10 +514,9 @@ export function HistoryPage() {
             />
           </div>
         </div>
-        {searching && filteredSessions.length > 0 ? (
+        {searching && pagination.total > 0 ? (
           <p className="text-sm text-ink-secondary" role="status">
-            {filteredSessions.length} matching{' '}
-            {filteredSessions.length === 1 ? 'session' : 'sessions'}
+            {pagination.total} matching {pagination.total === 1 ? 'session' : 'sessions'}
           </p>
         ) : null}
         {lastDeletedSession ? (
@@ -579,7 +557,8 @@ export function HistoryPage() {
                 updateSession.reset()
                 setEditingSession(session)
               }}
-              sessions={filteredSessions}
+              sessions={sessions}
+              pagination={pagination}
             />
           </div>
         )}

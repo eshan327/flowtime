@@ -42,6 +42,7 @@ export function TimerPage() {
   const timer = useTimerStore(
     useShallow((state) => ({
       phase: state.phase,
+      revision: state.syncRevision,
       breakTotal: state.breakTotal,
       selectedTaskId: state.selectedTaskId,
       selectedTaskName: state.selectedTaskName,
@@ -77,14 +78,14 @@ export function TimerPage() {
   const runDivisor = useTimerStore((s) => s.runBreakDivisor)
   const commandError = useTimerCommandStatus((state) => state.error)
   const handleStopWork = useCallback(() => {
-    if (timerReady) void sendTimerCommand('stop_work')
-  }, [timerReady])
+    if (timerReady) void sendTimerCommand('stop_work', undefined, timer.revision)
+  }, [timerReady, timer.revision])
   const handleStartWork = useCallback(() => {
-    if (timerReady && canStartWork) void sendTimerCommand('start_work')
-  }, [timerReady, canStartWork])
+    if (timerReady && canStartWork) void sendTimerCommand('start_work', undefined, timer.revision)
+  }, [timerReady, canStartWork, timer.revision])
   const handleSkipBreak = useCallback(() => {
-    if (timerReady) void sendTimerCommand('skip_break')
-  }, [timerReady])
+    if (timerReady) void sendTimerCommand('skip_break', undefined, timer.revision)
+  }, [timerReady, timer.revision])
 
   const openSettings = useCallback(() => setIsSettingsOpen(true), [])
   useTimerKeyboardShortcuts({
@@ -140,7 +141,9 @@ export function TimerPage() {
             {!user && !authLoading
               ? 'Sign in from Account to sync your timer.'
               : timerSyncError
-                ? 'Reconnecting to your timer. Reload if this continues.'
+                ? navigator.onLine === false
+                  ? 'Offline. Timer actions stay on this device until you reconnect.'
+                  : 'Reconnecting to your timer. Reload if this continues.'
                 : 'Loading your timer...'}
             {timerSyncError ? (
               <Button size="sm" variant="ghost" onClick={() => window.location.reload()}>
@@ -246,7 +249,7 @@ export function TimerPage() {
                 aria-label="Dismiss runaway warning"
                 className="p-0 transition hover:bg-amber-900/40"
                 onClick={() => {
-                  void sendTimerCommand('acknowledge_runaway')
+                  void sendTimerCommand('acknowledge_runaway', undefined, timer.revision)
                 }}
                 size="icon"
                 variant="ghost"

@@ -1,3 +1,4 @@
+import { workSecondsInDateRange } from '@/lib/sessionTime'
 import { snapshotSession } from '@/lib/sessionSnapshot'
 import type { SessionWithTask, TimeRange } from '@/types'
 
@@ -53,45 +54,33 @@ function toIsoDayStamp(value: Date) {
   return value.toISOString().slice(0, 10)
 }
 
-function parseIsoDate(value: string | null | undefined) {
-  if (!value) return null
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) {
-    return null
-  }
-
-  return parsed
-}
-
 function getDefaultExportWindow(sessions: SessionWithTask[]) {
-  const candidates = sessions
-    .flatMap((session) => [parseIsoDate(session.started_at), parseIsoDate(session.ended_at)])
-    .filter((date): date is Date => !!date)
-
-  if (candidates.length === 0) {
-    const now = new Date()
-    return { from: now, to: now }
+  let start = Infinity,
+    end = -Infinity
+  for (const row of sessions) {
+    start = Math.min(start, Date.parse(row.started_at))
+    end = Math.max(end, Date.parse(row.ended_at))
   }
-
-  const minTime = Math.min(...candidates.map((date) => date.getTime()))
-  const maxTime = Math.max(...candidates.map((date) => date.getTime()))
-
-  return {
-    from: new Date(minTime),
-    to: new Date(maxTime),
-  }
+  const now = new Date()
+  return sessions.length ? { from: new Date(start), to: new Date(end) } : { from: now, to: now }
 }
 
-function toSessionExportRecord(session: SessionWithTask): SessionExportRecord {
+function toSessionExportRecord(
+  session: SessionWithTask,
+  from: Date | null,
+  to: Date | null
+): SessionExportRecord {
+  const work = workSecondsInDateRange(session, from, to)
+  const rest = workSecondsInDateRange({ ...session, work_seconds: session.break_seconds }, from, to)
   const snapshot = snapshotSession(session)
   return {
     id: session.id,
     startedAt: session.started_at,
     endedAt: session.ended_at,
-    workSeconds: session.work_seconds,
-    breakSeconds: session.break_seconds,
-    workMinutes: Number((session.work_seconds / 60).toFixed(2)),
-    breakMinutes: Number((session.break_seconds / 60).toFixed(2)),
+    workSeconds: work,
+    breakSeconds: rest,
+    workMinutes: Number((work / 60).toFixed(2)),
+    breakMinutes: Number((rest / 60).toFixed(2)),
     taskId: snapshot.taskIdSnapshot,
     taskName: snapshot.taskNameSnapshot,
     taskColor: snapshot.taskColorSnapshot ?? snapshot.categoryColorSnapshot,
@@ -110,7 +99,7 @@ function toCsvCell(value: unknown) {
   const serialized = /^[=+\-@]/.test(rawValue) ? `'${rawValue}` : rawValue
   const escaped = serialized.replace(/"/g, '""')
 
-  return /[",\n]/.test(escaped) ? `"${escaped}"` : escaped
+  return /[",\r\n]/.test(escaped) ? `"${escaped}"` : escaped
 }
 
 function buildSessionExportFileName(
@@ -123,12 +112,6 @@ function buildSessionExportFileName(
   const windowPart = `${toIsoDayStamp(from)}_to_${toIsoDayStamp(to)}`
   const scopePart = scope === 'range' ? `range-${range}` : 'full-history'
   return `flowtime-sessions-${scopePart}-${windowPart}.${format}`
-}
-
-function buildSessionExportRecords(sessions: SessionWithTask[]): SessionExportRecord[] {
-  return [...sessions]
-    .sort((a, b) => a.started_at.localeCompare(b.started_at))
-    .map((session) => toSessionExportRecord(session))
 }
 
 const CSV_FIELDS = [
@@ -180,8 +163,16 @@ export function createSessionExportPayload({
   from,
   to,
 }: CreateSessionExportPayloadInput): SessionExportPayload {
-  const records = buildSessionExportRecords(sessions)
-  const fallbackWindow = getDefaultExportWindow(sessions)
+  const records = [...sessions]
+    .sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at))
+    .map((session) =>
+      toSessionExportRecord(
+        session,
+        scope === 'range' ? (from ?? null) : null,
+        scope === 'range' ? (to ?? null) : null
+      )
+    )
+  const fallbackWindow = from && to ? { from, to } : getDefaultExportWindow(sessions)
   const exportFrom = from ?? fallbackWindow.from
   const exportTo = to ?? fallbackWindow.to
 

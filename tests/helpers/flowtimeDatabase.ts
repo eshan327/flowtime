@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { PGlite } from '@electric-sql/pglite'
 export const owner = '10000000-0000-4000-8000-000000000001'
 export const other = '10000000-0000-4000-8000-000000000002'
@@ -7,10 +7,10 @@ const audience = 'https://dnnoyvwsvkdquijfdgtj.supabase.co/functions/v1/agent'
 const baseline = JSON.parse(
   await readFile(new URL('../../supabase/baseline/20261029.json', import.meta.url), 'utf8')
 )
-const migration = await readFile(
-  new URL('../../supabase/migrations/20261030001025_full_agent_integration.sql', import.meta.url),
-  'utf8'
-)
+const migrations = new URL('../../supabase/migrations/', import.meta.url)
+const pending = (await readdir(migrations))
+  .filter((name) => /^\d+_.*\.sql$/.test(name) && name.slice(0, 8) > '20261029')
+  .sort()
 const quote = (s: string) => '"' + s.replaceAll('"', '""') + '"'
 
 export async function setup() {
@@ -49,58 +49,7 @@ export async function setup() {
       `create policy ${quote(p.policyname)} on public.${quote(p.tablename)} as ${p.permissive} for ${p.cmd} to ${p.roles.map(quote).join(',')}${p.qual ? ' using (' + p.qual + ')' : ''}${p.with_check ? ' with check (' + p.with_check + ')' : ''}`
     )
   for (const f of baseline.functions) await db.exec(f)
-  await db.exec(migration)
-  await db.exec(
-    await readFile(
-      new URL(
-        '../../supabase/migrations/20261030015652_bind_pagination_to_attribution.sql',
-        import.meta.url
-      ),
-      'utf8'
-    )
-  )
-  await db.exec(
-    await readFile(
-      new URL(
-        '../../supabase/migrations/20261030020841_preserve_summary_snapshot_colors.sql',
-        import.meta.url
-      ),
-      'utf8'
-    )
-  )
-  await db.exec(
-    await readFile(
-      new URL(
-        '../../supabase/migrations/20261030021240_count_only_allocated_streak_days.sql',
-        import.meta.url
-      ),
-      'utf8'
-    )
-  )
-  await db.exec(
-    await readFile(
-      new URL(
-        '../../supabase/migrations/20261030022802_make_history_attribution_explicit.sql',
-        import.meta.url
-      ),
-      'utf8'
-    )
-  )
-  await db.exec(
-    await readFile(
-      new URL('../../supabase/migrations/20261030034709_empty_trash.sql', import.meta.url),
-      'utf8'
-    )
-  )
-  await db.exec(
-    await readFile(
-      new URL(
-        '../../supabase/migrations/20261108015548_stop_conflict_retry_loops.sql',
-        import.meta.url
-      ),
-      'utf8'
-    )
-  )
+  for (const name of pending) await db.exec(await readFile(new URL(name, migrations), 'utf8'))
   await db.exec(`insert into private.flowtime_agent_clients values ('${client}');`)
   async function claims(user = owner, oauth = false, extra = {}) {
     await db.exec('reset role')

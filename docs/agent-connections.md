@@ -59,9 +59,15 @@ Approve expanded access in the authenticated Flowtime `/connections` screen for 
 
 Current registered clients are ChatGPT (`f63444b4-d1b2-448d-b20c-194048a94eac`) and Muse (`7b56d04e-3de8-4475-97e0-f153c34810d0`). The ChatGPT callback remains `https://chatgpt.com/connector/oauth/-_-dxb_gDlGD`, auth method `none`, with `openid offline_access`. Do not recreate the connection or client.
 
+## History and recovery rollout
+
+Apply `20261217061933_protect_history_and_recovery.sql` before releasing the matching browser. The public function signatures stay the same. History uses the sessions read with `order: "newest"` and a total count. It checks dataset revisions when the tab regains focus or reconnects and once per minute while visible. Range exports retain original timestamps and allocate work and earned break seconds to the selected window. Full exports preserve the original durations.
+
+Browser recovery pairs a rejected start with the recorded end of that segment. A missing stop requires manual entry of the actual time. The browser sends the reviewed history and timer revisions with `recover_sessions`. A changed revision requires a fresh comparison. Empty Trash also checks the reviewed history revisions when supplied. It redacts receipts containing permanently removed records, including receipts from earlier releases. Their request IDs stay reserved, and retrying them returns a conflict. Surviving session snapshots remain intact.
+
 ## Release and verification
 
-The schema-only baseline is in `supabase/baseline/20261029.json`; it is a reference/test fixture, not a production migration. Existing historical migrations remain committed. Apply only pending additive migrations; never reset production. Regenerate types after applying schema changes.
+The schema-only baseline is in `supabase/baseline/20261029.json`; it is a reference/test fixture, not a production migration. Existing historical migrations remain committed. Apply only pending migrations; never reset production. Regenerate types after applying schema changes.
 
 Roll out schema and gated operations, configure the trusted-client registry from the existing verified registrations, deploy the agent, release the browser, update the existing plugin packages, then refresh and verify the host tool list. Expanded writes stay gated until browser consent. Rollback disables expanded approval and restores application code while retaining additive schema/data.
 

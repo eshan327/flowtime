@@ -39,6 +39,7 @@ export function useTimerSettingsSync(userId: string | undefined) {
         }
       },
       read: async () => {
+        if (navigator.onLine === false) throw new Error('Offline')
         const { data, error } = await withRequestTimeout((signal) =>
           supabase
             .from('user_settings')
@@ -110,6 +111,7 @@ export function useTimerSettingsSync(userId: string | undefined) {
       void controller.sync()
     })
     const polling = startVisiblePolling(controller.sync, 180_000, 30_000)
+    if (navigator.onLine === false) void controller.sync()
     return () => {
       controller.stop()
       unsubscribe()

@@ -1,3 +1,4 @@
+import { useCreateRecord } from './useCreateRecord'
 import { useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useUser } from '@/context/UserContext'
@@ -19,6 +20,7 @@ export interface TaskUpdate {
 export function useTasks(status: 'active' | 'all' = 'active') {
   const { user } = useUser()
   const client = useQueryClient()
+  const create = useCreateRecord<TaskWithCategory>('tasks', user?.id)
   const refetchInterval = usePollingInterval(120_000)
   const key = queryKeys.tasks(user?.id)
   const tasksQuery = useQuery({
@@ -33,6 +35,7 @@ export function useTasks(status: 'active' | 'all' = 'active') {
   const invalidateTasks = () => client.invalidateQueries({ queryKey: queryKeys.tasks(user?.id) })
   const invalidate = () =>
     Promise.all([
+      client.invalidateQueries({ queryKey: queryKeys.trash(user?.id) }),
       invalidateTasks(),
       client.invalidateQueries({ queryKey: queryKeys.sessions(user?.id) }),
     ])
@@ -53,9 +56,7 @@ export function useTasks(status: 'active' | 'all' = 'active') {
       categoryId: string | null
       dueDate?: string | null
     }) =>
-      mutate({
-        action: 'create',
-        id: crypto.randomUUID(),
+      create({
         name,
         category_id: categoryId,
         ...(dueDate ? { due_date: dueDate } : {}),

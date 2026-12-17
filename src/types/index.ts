@@ -36,23 +36,6 @@ export interface DaySummary {
   byCategory: CategorySeconds[]
 }
 
-export interface CategorySummary {
-  categoryId: string | null
-  categoryName: string
-  color: string
-  totalSeconds: number
-  sessionCount: number
-}
-
-export interface TaskSummary {
-  taskId: string | null
-  taskName: string
-  categoryName: string | null
-  color: string
-  totalSeconds: number
-  sessionCount: number
-}
-
 export interface HeatmapDay {
   date: string
   totalSeconds: number

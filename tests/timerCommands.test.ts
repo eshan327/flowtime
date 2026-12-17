@@ -7,6 +7,7 @@ import {
   isTimerConflict,
   predictTimer,
   readTimerJournal,
+  recoveryGroups,
   storeTimerCommand,
   type CommandState,
   type TimerCommand,
@@ -207,4 +208,49 @@ test('only definitive timer rejections require recovery; temporary failures reta
   for (const code of [undefined, '', 'PGRST301', 'PGRST002', '57014', '08006', '53300', '42501'])
     assert.equal(isTimerConflict({ code }), false, String(code))
   assert.equal(isTimerConflict(null), false)
+})
+
+test('calendar boundaries use the first real instant when midnight is skipped', () => {
+  for (const [zone, date] of [
+    ['America/Santiago', '2026-09-06'],
+    ['America/Havana', '2026-03-08'],
+  ]) {
+    const { from, to } = calendarRange('day', new Date(date + 'T12:00Z'), zone)
+    assert.equal(zonedInput(from.toISOString(), zone), date + 'T01:00:00')
+    assert.equal(to.getTime() - from.getTime(), 23 * 3600000)
+    assert.throws(() => fromZonedInput(date + 'T00:00:00', zone), /does not exist/)
+  }
+})
+test('review joins a rejected start to its recorded stop and never guesses a missing end', () => {
+  const start = command('start_work', 0),
+    stop = command('stop_work', 900, start.next_revision)
+  const working = predictTimer(initial, start, task, settings)
+  const done = predictTimer(working.state, stop, null, settings)
+  const entry = {
+    id: 'start',
+    userId: 'user',
+    queuedAt: start.occurred_at,
+    input: start,
+    before: initial,
+    after: working.state,
+    segments: working.segments,
+  }
+  const [open] = recoveryGroups([entry])
+  assert.equal(open.open, true)
+  assert.deepEqual(open.segments, [])
+  const groups = recoveryGroups([
+    entry,
+    {
+      ...entry,
+      id: 'stop',
+      input: stop,
+      before: working.state,
+      after: done.state,
+      segments: done.segments,
+    },
+  ])
+  assert.equal(groups.length, 1)
+  assert.equal(groups[0].segments[0].work_seconds, 900)
+  assert.equal(groups[0].entries.length, 2)
+  assert.equal(groups[0].open, false)
 })

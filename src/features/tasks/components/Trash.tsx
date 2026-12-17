@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useUser } from '@/context/UserContext'
 import { Button } from '@/components/ui/Button'
-import { commandFlowtime, readAllFlowtime } from '@/lib/flowtimeApi'
+import { commandFlowtime, readAllFlowtime, readFlowtime } from '@/lib/flowtimeApi'
 import { queryKeys } from '@/lib/queryKeys'
 import type { Category, TaskWithCategory, Session } from '@/types'
 import { usePollingInterval } from '@/hooks/usePollingInterval'
@@ -29,14 +29,15 @@ function TrashContents() {
   const client = useQueryClient()
   const refetchInterval = usePollingInterval(60_000)
   const query = useQuery({
-    queryKey: ['trash', user?.id],
+    queryKey: queryKeys.trash(user?.id),
     queryFn: async ({ signal }) => {
+      const revisions = await readFlowtime<Record<string, string>>('revisions', {}, signal)
       const [categories, tasks, sessions] = await Promise.all([
         readAllFlowtime<Category>('categories', { trash: 'only' }, signal),
         readAllFlowtime<TaskWithCategory>('tasks', { status: 'all', trash: 'only' }, signal),
         readAllFlowtime<Session>('sessions', { trash: 'only' }, signal),
       ])
-      return { categories, tasks, sessions }
+      return { categories, tasks, sessions, revisions }
     },
     enabled: !!user,
     gcTime: 0,
@@ -47,13 +48,15 @@ function TrashContents() {
   })
   const invalidateTrash = () =>
     Promise.all([
-      client.invalidateQueries({ queryKey: ['trash', user?.id] }),
+      client.invalidateQueries({ queryKey: queryKeys.trash(user?.id) }),
       client.invalidateQueries({ queryKey: queryKeys.tasks(user?.id) }),
       client.invalidateQueries({ queryKey: queryKeys.categories(user?.id) }),
       client.invalidateQueries({ queryKey: queryKeys.sessions(user?.id) }),
     ])
   const emptyTrash = useMutation({
-    mutationFn: () => commandFlowtime('empty_trash', { confirmed: true }),
+    mutationFn: (revisions: Record<string, string>) =>
+      commandFlowtime('empty_trash', { confirmed: true, expected_revisions: revisions }),
+    onError: () => client.invalidateQueries({ queryKey: queryKeys.trash(user?.id) }),
     onSuccess: invalidateTrash,
   })
   const restore = useMutation({
@@ -70,7 +73,7 @@ function TrashContents() {
         <Button
           className="mb-3 text-red-300"
           size="sm"
-          disabled={restore.isPending}
+          disabled={restore.isPending || query.isFetching || !!query.error}
           loading={emptyTrash.isPending}
           onClick={() => {
             if (
@@ -78,7 +81,7 @@ function TrashContents() {
                 'Permanently delete everything in Trash, including tasks in trashed categories? This cannot be undone.'
               )
             ) {
-              emptyTrash.mutate()
+              if (query.data) emptyTrash.mutate(query.data.revisions)
             }
           }}
         >

@@ -278,7 +278,7 @@ export function ConnectionsPage() {
                           <Button
                             size="lg"
                             className="h-auto min-h-11 py-2"
-                            disabled={pending}
+                            disabled={pending || !accessItem || access.isFetching}
                             onClick={() =>
                               void act(() =>
                                 setExpandedAccess(grant.client.id, !accessItem?.approved)
@@ -296,7 +296,7 @@ export function ConnectionsPage() {
                             disabled={pending}
                             onClick={() =>
                               act(async () => {
-                                if (accessItem) await setExpandedAccess(grant.client.id, false)
+                                await setExpandedAccess(grant.client.id, false)
                                 const { error: revokeError } =
                                   await supabase.auth.oauth.revokeGrant({
                                     clientId: grant.client.id,

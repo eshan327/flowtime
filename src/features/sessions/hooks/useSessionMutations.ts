@@ -16,7 +16,11 @@ export interface SessionUpdateInput {
 export function useSessionMutations() {
   const queryClient = useQueryClient()
   const { user } = useUser()
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: queryKeys.sessions(user?.id) })
+  const invalidate = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.sessions(user?.id) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.trash(user?.id) }),
+    ])
   const mutate = async (op: Record<string, unknown>) => {
     if (!user) throw new Error('User is not authenticated')
     await commandFlowtime('sessions', { operations: [op] })

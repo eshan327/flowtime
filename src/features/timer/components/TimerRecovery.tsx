@@ -1,4 +1,3 @@
-import { timerNow } from '@/features/timer/lib/serverClock'
 import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
@@ -6,10 +5,10 @@ import { useUser } from '@/context/UserContext'
 import {
   useTimerCommandStatus,
   retryTimerCommands,
-  discardTimerConflict,
+  discardTimerConflicts,
 } from '@/features/timer/hooks/useTimerSync'
 import {
-  predictTimer,
+  recoveryGroups,
   type TimerJournalEntry,
   type LocalSegment,
 } from '@/features/timer/lib/timerCommands'
@@ -22,26 +21,24 @@ export function TimerRecovery() {
   const { user } = useUser()
   const { pending, conflicts } = useTimerCommandStatus()
   const [review, setReview] = useState<{
-    entry: TimerJournalEntry
+    entries: TimerJournalEntry[]
+    revisions: Record<string, string>
+    timerRevision: string | null
+    open: boolean
     segments: LocalSegment[]
     covered: number
     activeOverlap: boolean
   } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  async function inspect(entry: TimerJournalEntry) {
+  async function inspect(group: ReturnType<typeof recoveryGroups>[number]) {
     setBusy(true)
     setError(null)
     try {
-      let candidates = entry.segments
-      if (!candidates.length && entry.after.phase === 'working')
-        candidates = predictTimer(
-          entry.after,
-          { ...entry.input, action: 'stop_work', occurred_at: new Date(timerNow()).toISOString() },
-          null,
-          { breakDivisor: entry.after.runBreakDivisor ?? 5, focusModeLock: false }
-        ).segments
+      const candidates = group.segments
+      const revisions = await readFlowtime<Record<string, string>>('revisions')
       const serverTimer = await readFlowtime<{
+        revision: string | null
         state: { phase: string; startedAt: string | null; runStartedAt?: string }
       }>('timer')
       let activeOverlap = false
@@ -90,7 +87,14 @@ export function TimerRecovery() {
             .filter((p) => p.work_seconds > 0)
         )
       }
-      setReview({ entry, segments: remainder, covered, activeOverlap })
+      setReview({
+        ...group,
+        revisions,
+        timerRevision: serverTimer.revision,
+        segments: remainder,
+        covered,
+        activeOverlap,
+      })
     } catch (e) {
       setError(e instanceof Error ? e.message : (e as { message: string }).message)
     } finally {
@@ -103,20 +107,23 @@ export function TimerRecovery() {
     setError(null)
     try {
       await commandFlowtime(
-        'sessions',
+        'recover_sessions',
         {
+          expected_revisions: review.revisions,
+          expected_timer_revision: review.timerRevision,
           operations: review.segments.map(({ task_name: _taskName, ...s }) => ({
             ...s,
             action: 'create',
             notes: 'Recovered offline work, reviewed and entered manually.',
           })),
         },
-        review.entry.id
+        review.entries.at(-1)!.id
       )
-      discardTimerConflict(review.entry)
+      discardTimerConflicts(review.entries)
       setReview(null)
       await queryClient.invalidateQueries({ queryKey: queryKeys.sessions(user.id) })
     } catch (e) {
+      if ((e as { code?: string }).code === '40001') setReview(null)
       setError((e as { message: string }).message)
     } finally {
       setBusy(false)
@@ -132,15 +139,15 @@ export function TimerRecovery() {
           </Button>
         </p>
       ) : null}
-      {conflicts.map((entry) => (
-        <div className="rounded-lg border border-amber-700/50 p-3" key={entry.id}>
-          <p>Offline work needs review: {entry.conflict}</p>
-          <Button size="sm" loading={busy} onClick={() => void inspect(entry)}>
+      {recoveryGroups(conflicts).map((group) => (
+        <div className="rounded-lg border border-amber-700/50 p-3" key={group.entries[0].id}>
+          <p>Offline work needs review: {group.entries[0].conflict}</p>
+          <Button size="sm" loading={busy} onClick={() => void inspect(group)}>
             Compare with saved history
           </Button>
         </div>
       ))}
-      {error ? (
+      {error && !review ? (
         <p role="alert" className="text-red-300">
           {error}
         </p>
@@ -152,6 +159,17 @@ export function TimerRecovery() {
               The server timer is authoritative. {review.covered} seconds are already represented in
               saved history and will not be imported again.
             </p>
+            {review.open ? (
+              <p role="alert">
+                No stop was recorded for{' '}
+                {review.entries.at(-1)!.after.selectedTaskName ?? 'this task'} starting{' '}
+                {new Date(
+                  review.entries.at(-1)!.after.segmentStartedAt ??
+                    review.entries.at(-1)!.input.occurred_at
+                ).toLocaleString()}
+                . Enter the actual interval in History before discarding this action.
+              </p>
+            ) : null}
             {review.segments.map((s) => (
               <p key={s.id}>
                 {s.task_name ?? 'Work'}: {new Date(s.started_at).toLocaleString()} –{' '}
@@ -167,16 +185,26 @@ export function TimerRecovery() {
                 Stop the server timer before importing overlapping local work, then compare again.
               </p>
             ) : null}
+            {error ? (
+              <p role="alert" className="text-red-300">
+                {error}
+              </p>
+            ) : null}
             {review.segments.length && !review.activeOverlap ? (
               <Button loading={busy} onClick={() => void importWork()}>
                 Confirm and import listed work
               </Button>
             ) : null}
             <Button
+              disabled={busy}
               variant="outlined"
               onClick={() => {
-                if (window.confirm('Discard this local action and keep saved server history?')) {
-                  discardTimerConflict(review.entry)
+                if (
+                  window.confirm(
+                    'Discard the reviewed local actions and keep saved server history?'
+                  )
+                ) {
+                  discardTimerConflicts(review.entries)
                   setReview(null)
                 }
               }}

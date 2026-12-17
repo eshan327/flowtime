@@ -4,8 +4,7 @@ export const queryKeys = {
   categories: (userId?: string) => ['categories', userId] as const,
   tasks: (userId?: string) => ['tasks', userId] as const,
   sessions: (userId?: string) => ['sessions', userId] as const,
-  sessionsTodaySummary: (userId: string | undefined, dayIso: string) =>
-    ['sessions', userId, 'today-summary', dayIso] as const,
+  trash: (userId?: string) => ['trash', userId] as const,
   sessionsStatsRange: (
     userId: string | undefined,
     range: TimeRange,
@@ -18,5 +17,4 @@ export const queryKeys = {
     toIso: string | null
   ) => ['sessions', userId, 'history', { from: fromIso ?? 'all', to: toIso ?? 'all' }] as const,
   sessionsHeatmap: (userId?: string) => ['sessions', userId, 'heatmap'] as const,
-  sessionsStreak: (userId?: string) => ['sessions', userId, 'streak'] as const,
 }

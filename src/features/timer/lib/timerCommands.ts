@@ -241,3 +241,33 @@ export function isTimerConflict(error: unknown): boolean {
     ['40001', '23505', '22023', '22007', '22008', '22P02', '23514', 'P0002', '55000'].includes(code)
   )
 }
+
+// Attach a failed start to the action that actually ended its segment. Never
+// infer an end from the time the recovery screen happened to be opened.
+export function recoveryGroups(entries: TimerJournalEntry[]) {
+  const children = new Map<string, TimerJournalEntry[]>()
+  for (const entry of entries) {
+    const parent = entry.input.expected_revision
+    if (parent) children.set(parent, [...(children.get(parent) ?? []), entry])
+  }
+  const paired = new Set<string>()
+  return entries.flatMap((entry) => {
+    if (paired.has(entry.id)) return []
+    const group = [entry]
+    let current = entry
+    while (!current.segments.length && current.after.phase === 'working') {
+      const next = children.get(current.input.next_revision)
+      if (next?.length !== 1 || paired.has(next[0].id) || next[0] === entry) break
+      current = next[0]
+      group.push(current)
+      paired.add(current.id)
+    }
+    return [
+      {
+        entries: group,
+        segments: current.segments,
+        open: current.after.phase === 'working' && !children.has(current.input.next_revision),
+      },
+    ]
+  })
+}

@@ -1,3 +1,4 @@
+import { useCreateRecord } from './useCreateRecord'
 import { useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useUser } from '@/context/UserContext'
@@ -8,6 +9,7 @@ import { usePollingInterval } from '@/hooks/usePollingInterval'
 export function useCategories() {
   const { user } = useUser()
   const client = useQueryClient()
+  const create = useCreateRecord<Category>('categories', user?.id)
   const refetchInterval = usePollingInterval(120_000)
   const query = useQuery({
     queryKey: queryKeys.categories(user?.id),
@@ -20,6 +22,7 @@ export function useCategories() {
   })
   const invalidate = () =>
     Promise.all([
+      client.invalidateQueries({ queryKey: queryKeys.trash(user?.id) }),
       client.invalidateQueries({ queryKey: queryKeys.categories(user?.id) }),
       client.invalidateQueries({ queryKey: queryKeys.tasks(user?.id) }),
     ])
@@ -29,8 +32,7 @@ export function useCategories() {
       .items[0]
   }
   const addCategory = useMutation({
-    mutationFn: ({ name, color }: { name: string; color: string }) =>
-      mutate({ action: 'create', id: crypto.randomUUID(), name, color }),
+    mutationFn: ({ name, color }: { name: string; color: string }) => create({ name, color }),
     onSuccess: invalidate,
   })
   const updateCategory = useMutation({

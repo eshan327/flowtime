@@ -55,8 +55,8 @@ export async function sendTimerCommand(
 export async function retryTimerCommands() {
   await active?.sync()
 }
-export function discardTimerConflict(entry: TimerJournalEntry) {
-  removeTimerCommand(entry)
+export function discardTimerConflicts(entries: TimerJournalEntry[]) {
+  for (const entry of entries) removeTimerCommand(entry)
   void active?.sync()
 }
 export function serializeTimer(): CommandState {
@@ -167,6 +167,7 @@ export function useTimerSync(userId: string | undefined) {
       if (stopped) return
       let historyChanged = false
       try {
+        if (navigator.onLine === false) throw new Error('Offline')
         let freshTimer: ServerTimer | undefined
         const batch = (journal ?? readTimerJournal(userId!)).filter((entry) => !entry.conflict)
         for (const entry of batch) {
@@ -266,9 +267,10 @@ export function useTimerSync(userId: string | undefined) {
           if (action === 'select_task' && taskId === useTimerStore.getState().selectedTaskId) return
           // Refresh before a new online action so ChatGPT changes do not use a stale revision.
           const journal = readTimerJournal(userId!)
-          if (!journal.some((entry) => !entry.conflict)) await refresh({ journal })
+          if (navigator.onLine !== false && !journal.some((entry) => !entry.conflict))
+            await refresh({ journal })
           if (stopped) return
-          // Automatic expiry belongs to the observed timer, never a newer run.
+          // The action belongs to the timer shown when the user clicked or expiry was scheduled.
           if (
             expectedRevision !== undefined &&
             useTimerStore.getState().syncRevision !== expectedRevision
@@ -336,11 +338,13 @@ export function useTimerSync(userId: string | undefined) {
           // Persist immediately, but only show recovery for actions left after a sync attempt.
           if (useTimerCommandStatus.getState().error)
             useTimerCommandStatus.setState({ error: null })
-          await refresh({ freshRequestId: entry.id })
+          if (navigator.onLine === false) updateStatus(new Error('Offline'))
+          else await refresh({ freshRequestId: entry.id })
         }),
     }
     active = controller
     const polling = startVisiblePolling(sync, 15_000)
+    if (navigator.onLine === false) void sync()
     const syncOtherTab = (event: StorageEvent) => {
       if (document.visibilityState !== 'visible' || navigator.onLine === false) return
       if (event.key === null || event.key.startsWith(timerJournalPrefix(userId))) void sync()

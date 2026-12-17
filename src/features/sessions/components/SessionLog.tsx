@@ -15,6 +15,7 @@ interface SessionLogProps {
   deletingSessionId?: string | null
   emptyMessage?: string
   pageSize?: number
+  pagination?: { page: number; total: number; pageSize: number; setPage: (value: number) => void }
   focusRange?: { from: Date | null; to: Date | null }
 }
 
@@ -28,7 +29,8 @@ export function SessionLog({
   onDelete,
   deletingSessionId = null,
   emptyMessage = 'No sessions in this range yet.',
-  pageSize = 12,
+  pagination,
+  pageSize = pagination?.pageSize ?? 12,
   focusRange,
 }: SessionLogProps) {
   const timezone = useTimerSettingsStore((s) => s.timezone)
@@ -49,9 +51,11 @@ export function SessionLog({
     }),
     [timezone]
   )
-  const [page, setPage] = useState(1)
+  const [localPage, setLocalPage] = useState(1)
+  const page = pagination?.page ?? localPage
+  const setPage = pagination?.setPage ?? setLocalPage
 
-  const totalPages = Math.max(1, Math.ceil(sessions.length / pageSize))
+  const totalPages = Math.max(1, Math.ceil((pagination?.total ?? sessions.length) / pageSize))
   const activePage = Math.min(page, totalPages)
 
   if (sessions.length === 0) {
@@ -66,7 +70,7 @@ export function SessionLog({
   }
 
   const pageStart = (activePage - 1) * pageSize
-  const pageSessions = sessions.slice(pageStart, pageStart + pageSize)
+  const pageSessions = pagination ? sessions : sessions.slice(pageStart, pageStart + pageSize)
   const starts = pageSessions.map((session) =>
     Date.parse(getDisplayStart(session, focusRange?.from))
   )
@@ -129,7 +133,15 @@ export function SessionLog({
                 </p>
                 <p className="whitespace-nowrap tabular-nums text-ink-secondary max-tablet:col-span-2 max-tablet:mt-1">
                   <span className="mr-1 text-ink-tertiary tablet:hidden">Break</span>
-                  {formatDuration(session.break_seconds)}
+                  {formatDuration(
+                    focusRange
+                      ? workSecondsInDateRange(
+                          { ...session, work_seconds: session.break_seconds },
+                          focusRange.from,
+                          focusRange.to
+                        )
+                      : session.break_seconds
+                  )}
                 </p>
                 <p
                   className={`line-clamp-2 break-words text-ink-secondary max-tablet:col-span-3 ${session.notes ? '' : 'max-tablet:hidden'}`}
@@ -179,7 +191,7 @@ export function SessionLog({
         <div className="flex items-center justify-between pt-4">
           <Button
             disabled={activePage <= 1}
-            onClick={() => setPage((current) => Math.max(1, current - 1))}
+            onClick={() => setPage(activePage - 1)}
             size="sm"
             variant="ghost"
           >
@@ -192,7 +204,7 @@ export function SessionLog({
 
           <Button
             disabled={activePage >= totalPages}
-            onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+            onClick={() => setPage(activePage + 1)}
             size="sm"
             variant="ghost"
           >

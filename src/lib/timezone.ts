@@ -52,7 +52,22 @@ export function shiftDateKey(key: string, days: number) {
   return d.toISOString().slice(0, 10)
 }
 export function midnightInZone(key: string, timezone: string) {
-  return fromZonedInput(key + 'T00:00:00', timezone)
+  try {
+    return fromZonedInput(key + 'T00:00:00', timezone)
+  } catch (error) {
+    // A clock change at midnight can skip part or all of a calendar date.
+    // Find its first real instant without relaxing validation for user input.
+    const utc = Date.parse(key + 'T00:00:00Z')
+    if (!Number.isFinite(utc)) throw error
+    let lo = utc - 86400000,
+      hi = utc + 86400000
+    while (hi - lo > 1) {
+      const mid = Math.floor((lo + hi) / 2)
+      if (dateKeyInZone(new Date(mid), timezone) < key) lo = mid
+      else hi = mid
+    }
+    return new Date(hi)
+  }
 }
 export function calendarRange(
   range: 'day' | 'week' | 'month' | 'year',
